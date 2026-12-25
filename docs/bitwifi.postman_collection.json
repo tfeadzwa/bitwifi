@@ -1,0 +1,422 @@
+{
+  "info": {
+    "name": "BIT-WiFi local checkout",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:3000"
+    },
+    {
+      "key": "packageId",
+      "value": "1-hour"
+    }
+  ],
+  "item": [
+    {
+      "name": "Check liveness",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/health"
+      }
+    },
+    {
+      "name": "Check database and schema",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/ready"
+      }
+    },
+    {
+      "name": "Read local modes",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/config"
+      }
+    },
+    {
+      "name": "List packages",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/packages"
+      }
+    },
+    {
+      "name": "Get package",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/packages/{{packageId}}"
+      }
+    },
+    {
+      "name": "Check EcoCash eligibility",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/payment-methods?packageId={{packageId}}"
+      }
+    },
+    {
+      "name": "Reserve and initiate payment",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{orderToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/orders",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"packageId\": \"1-hour\",\n  \"customerPhone\": \"0777777777\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code < 300) pm.environment.set('orderId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read order",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{orderToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/orders/{{orderId}}"
+      }
+    },
+    {
+      "name": "Poll local status",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{orderToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/orders/{{orderId}}/status"
+      }
+    },
+    {
+      "name": "Retrieve voucher",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{orderToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/orders/{{orderId}}/voucher"
+      }
+    },
+    {
+      "name": "Download voucher",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{orderToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/orders/{{orderId}}/voucher/download"
+      }
+    },
+    {
+      "name": "Queue recovery",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{orderToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/orders/{{orderId}}/voucher/resend"
+      }
+    },
+    {
+      "name": "Signal provider check (sandbox only)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{sandboxIntegrationKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/webhooks/pesepay",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"referenceNumber\": \"fixture\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Sign in",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"{{adminPassword}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) pm.environment.set('adminToken', pm.response.json().data.token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sign out",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/auth/logout"
+      }
+    },
+    {
+      "name": "Admin - orders",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/orders?page=1"
+      }
+    },
+    {
+      "name": "Admin - payments",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/payments?page=1"
+      }
+    },
+    {
+      "name": "Admin - customers",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/customers?page=1"
+      }
+    },
+    {
+      "name": "Admin - packages",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/packages?page=1"
+      }
+    },
+    {
+      "name": "Admin - vouchers",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/vouchers?page=1"
+      }
+    },
+    {
+      "name": "Admin - vouchers/batches",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/vouchers/batches?page=1"
+      }
+    },
+    {
+      "name": "Admin - vouchers/inventory",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/vouchers/inventory?page=1"
+      }
+    },
+    {
+      "name": "Admin - sms",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/sms?page=1"
+      }
+    },
+    {
+      "name": "Admin - reports",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/reports?page=1"
+      }
+    },
+    {
+      "name": "Admin - audit",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/audit?page=1"
+      }
+    },
+    {
+      "name": "Import test inventory",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/vouchers/import",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"label\": \"First test batch\",\n  \"packageId\": \"1-hour\",\n  \"csv\": \"code\\nTEST-ONE\\nTEST-TWO\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Add package",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/packages",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"trial\",\n  \"name\": \"Trial\",\n  \"priceCents\": 150,\n  \"durationMinutes\": 90,\n  \"active\": true,\n  \"lowStock\": 5,\n  \"reyeeGroup\": \"demo\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Edit package",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/packages/{{packageId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Trial\",\n  \"priceCents\": 150,\n  \"durationMinutes\": 90,\n  \"active\": true,\n  \"lowStock\": 5,\n  \"reyeeGroup\": \"demo\"\n}"
+        }
+      }
+    }
+  ]
+}
