@@ -63,6 +63,60 @@ test('welcome skips on interaction and deep links', async ({ page }) => {
   await expect(page.locator('.splash')).toHaveCount(0)
 })
 
+test('mobile hero centers the message, actions and gallery on ordinary visits', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('status')).toHaveText('Connected')
+  await page.evaluate(() => document.fonts.ready)
+  for (const [width, height] of [[320, 568], [375, 667], [390, 844], [430, 932], [768, 1024]]) {
+    await page.setViewportSize({ width, height })
+    const message = await page.locator('.message').boundingBox()
+    expect(message.y + message.height / 2).toBeCloseTo(height / 2, 0)
+    for (const selector of ['.status', 'h1', '.message p', '.actions', '.gallery']) {
+      const box = await page.locator(selector).boundingBox()
+      expect(box.x + box.width / 2).toBeCloseTo(width / 2, 0)
+    }
+    const left = await page.locator('.actions .primary').boundingBox()
+    const right = await page.locator('.actions a.glass').boundingBox()
+    expect(left.width).toBeCloseTo(right.width, 0)
+    expect(left.x).toBeCloseTo(width - right.x - right.width, 0)
+    expect(left.y + left.height).toBeLessThan((await page.locator('.gallery').boundingBox()).y)
+  }
+})
+
+test('mobile hero moves up only while the login celebration is visible', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.clock.setFixedTime(new Date('2026-12-25T10:00:00Z'))
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/?login=success')
+  const centerY = async () => {
+    const box = await page.locator('.message').boundingBox()
+    return box.y + box.height / 2
+  }
+  await expect(page.locator('.rocket svg')).toBeVisible()
+  await expect.poll(centerY).toBeLessThan(260)
+  await expect(page.locator('.celebration')).toHaveCount(0, { timeout: 7500 })
+  await expect.poll(centerY).toBeCloseTo(422, 0)
+})
+
+test('a tap on Explore plans during the celebration still opens the plans', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.clock.setFixedTime(new Date('2026-12-25T10:00:00Z'))
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/?login=success')
+  // Slow the real transition so the press reliably starts while the link is moving.
+  await page.waitForFunction(() => {
+    const slide = document.querySelector('.hero-inner').getAnimations()
+      .find(animation => animation.transitionProperty === 'grid-template-rows')
+    if (!slide) return false
+    slide.playbackRate = .25
+    return true
+  }, undefined, { timeout: 6500 })
+  await expect(page.locator('.rocket svg')).toBeVisible()
+  await page.getByText('Explore plans').click({ force: true, delay: 350 })
+  await expect(page).toHaveURL('/#plans')
+  await expect(page.locator('.celebration')).toHaveCount(0)
+})
+
 test('Christmas redirect plays both animations once, then clears the marker', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-23T22:15:00Z')) // Midnight in Harare
   await page.emulateMedia({ reducedMotion: 'no-preference' })

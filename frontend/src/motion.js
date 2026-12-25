@@ -68,6 +68,22 @@ export function playWelcome(motion) {
 export function prepareCelebration(motion, welcome) {
   if (!christmasArrival() || motion.matches || scrollY || (location.hash && location.hash !== '#home')) return
 
+  // Hold the hero under the pointer if a visitor presses a link mid-transition.
+  const hero = document.querySelector('.hero-inner')
+  hero.querySelector('.actions').addEventListener('pointerdown', () => {
+    const slide = hero.getAnimations().find(animation => animation.transitionProperty === 'grid-template-rows')
+    if (!slide) return
+    slide.pause()
+    const press = new AbortController()
+    const release = () => {
+      press.abort()
+      if (slide.playState === 'paused') slide.play()
+    }
+    for (const event of ['pointerup', 'pointercancel', 'blur']) {
+      window.addEventListener(event, release, { signal: press.signal })
+    }
+  })
+
   // Cancelling the welcome by scrolling or tapping also skips the celebration.
   let started = false
   return async () => {
@@ -84,7 +100,8 @@ export function prepareCelebration(motion, welcome) {
       stage.remove()
     }
     const { signal } = listeners
-    for (const event of ['pointerdown', 'keydown', 'scroll', 'offline', 'pagehide']) {
+    // Let taps land before removing the stage moves the mobile links.
+    for (const event of ['click', 'keydown', 'scroll', 'offline', 'pagehide']) {
       window.addEventListener(event, finish, { passive: true, signal })
     }
     motion.addEventListener('change', finish, { signal })
