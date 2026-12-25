@@ -176,9 +176,10 @@ test('prices match all seven seeded packages and open the right voucher details'
   const catalog = [...sql.matchAll(/\('[^']+', '([^']+)', (\d+), (\d+)\)/g)]
   expect(catalog).toHaveLength(7)
   await page.goto('/#plans')
+  await expect(page.locator('#passes button')).toHaveCount(catalog.length)
   for (const [, duration, , cents] of catalog) {
     const card = page.locator('article').filter({ hasText: duration })
-    if (await card.locator('select').count()) await card.locator('select').selectOption({ label: duration })
+    await expect(card.locator('.pass-name')).toHaveText(duration)
     const price = '$' + (Number(cents) / 100).toFixed(2)
     await expect(card.locator('strong')).toHaveText(price)
     await card.getByRole('button').click()
@@ -243,8 +244,10 @@ test('mobile navigation, FAQ, help and reduced motion', async ({ page }) => {
   await expect(page.locator('#support details p').first()).toBeVisible()
   await page.getByLabel('Close help').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  for (const width of [320, 350, 390, 700, 768, 820, 920, 1041, 1440]) {
+  for (const width of [320, 350, 390, 700, 768, 820, 821, 920, 961, 1041, 1440]) {
     await page.setViewportSize({ width, height: 800 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    const sizes = await page.locator('.pass').evaluateAll(cards => cards.map(card => card.offsetHeight))
+    expect(Math.max(...sizes) - Math.min(...sizes), `Card height variation at ${width}px`).toBeLessThan(2)
   }
 })

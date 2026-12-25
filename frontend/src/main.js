@@ -1,8 +1,8 @@
 import {
   createIcons, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight,
   MapPin, Phone,
-  ChevronDown, Gauge, Globe, Headset, HouseWifi, Menu, RefreshCw,
-  Ticket, Wifi, X, Clock3, Sun, Sunset, MoonStar
+  Gauge, Globe, Headset, HouseWifi, Menu, RefreshCw, Ticket, Wifi, X,
+  Timer, Clock3, ClockPlus, Sun, SunMoon, CalendarDays, CalendarRange, Wallet
 } from 'lucide'
 import { playWelcome, prepareCelebration, setupChatbot } from './motion.js'
 
@@ -14,35 +14,29 @@ setupChatbot(reduceMotion)
 // Public catalogue mirrors backend/database/migrations/001_initial.sql.
 // Prices are USD cents. No calls to the development checkout service.
 const plans = [
-  { name: 'Hourly', icon: 'clock-3', options: [['30 minutes', 50], ['1 hour', 100], ['2 hours', 150]] },
-  { name: 'Daily', icon: 'sun', options: [['1 day', 250], ['2 days', 350]] },
-  { name: 'Weekly', icon: 'sunset', options: [['1 week', 500]] },
-  { name: 'Monthly', icon: 'moon-star', options: [['1 month', 1000]] },
+  { time: '30 minutes', cents: 50, icon: 'timer' },
+  { time: '1 hour', cents: 100, icon: 'clock-3' },
+  { time: '2 hours', cents: 150, icon: 'clock-plus' },
+  { time: '1 day', cents: 250, icon: 'sun' },
+  { time: '2 days', cents: 350, icon: 'sun-moon' },
+  { time: '1 week', cents: 500, icon: 'calendar-days' },
+  { time: '1 month', cents: 1000, icon: 'calendar-range' },
 ]
 
 const price = cents => '$' + (cents / 100).toFixed(2)
 const plan = document.querySelector('#plan')
 const whatsapp = document.querySelector('#whatsapp').href
-for (const { name, icon, options } of plans) {
+const family = document.querySelector('#passes .family')
+for (const { time, cents, icon } of plans) {
   const card = document.createElement('article')
   card.dataset.reveal = ''
-  const duration = options.length > 1
-    ? `<label><select aria-label="${name} duration">
-          ${options.map(([time], i) => `<option value="${i}">${time}</option>`).join('')}
-        </select><i data-lucide="chevron-down"></i></label>`
-    : `<span>${options[0][0]}</span>`
   card.innerHTML = `
-    <h3><i data-lucide="${icon}"></i>${name}</h3>
-    <strong aria-live="polite">${price(options[0][1])}</strong>
-    ${duration}
-    <button class="btn">View plan <i data-lucide="arrow-up-right"></i></button>`
-  const select = card.querySelector('select')
-  const selected = () => options[select?.value ?? 0]
-  select?.addEventListener('change', () => {
-    card.querySelector('strong').textContent = price(selected()[1])
-  })
+    <button class="pass" aria-haspopup="dialog">
+      <span class="pass-name"><i data-lucide="${icon}"></i>${time}</span>
+      <strong>${price(cents)}</strong>
+      <i data-lucide="arrow-up-right"></i>
+    </button>`
   card.querySelector('button').addEventListener('click', () => {
-    const [time, cents] = selected()
     plan.querySelector('h2').textContent = time + ' · ' + price(cents)
     plan.querySelector('#terms').textContent = 'Unlimited data for ' +
       (time === '1 month' ? '30 days' : time) + ' at a BIT-WiFi hotspot. Price in USD.'
@@ -51,13 +45,13 @@ for (const { name, icon, options } of plans) {
     plan.querySelector('#request-plan').href = request.href
     plan.showModal()
   })
-  document.querySelector('#passes').append(card)
+  family.before(card)
 }
 
 createIcons({
   icons: { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, MapPin, Phone,
-    ChevronDown, Gauge, Globe, Headset, HouseWifi, Menu, RefreshCw,
-    Ticket, Wifi, X, Clock3, Sun, Sunset, MoonStar },
+    Gauge, Globe, Headset, HouseWifi, Menu, RefreshCw, Ticket, Wifi, X,
+    Timer, Clock3, ClockPlus, Sun, SunMoon, CalendarDays, CalendarRange, Wallet },
   attrs: { 'aria-hidden': 'true' }
 })
 

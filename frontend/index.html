@@ -12,7 +12,8 @@
     <meta property="og:url" content="https://bitwifi.co.zw/" />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="https://bitwifi.co.zw/images/orbit.webp" />
-    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="icon" href="/bit-mark.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/bit-mark.png" />
     <link rel="stylesheet" href="/src/style.css" />
     <script type="module" src="/src/main.js"></script>
   </head>
@@ -20,14 +21,14 @@
     <div class="splash" aria-hidden="true">
       <div class="splash-logo">
         <div class="splash-wave"></div>
-        <img src="/mark.svg" alt="" width="68" height="58" />
+        <img class="bit-mark" src="/bit-mark.png" alt="" width="72" height="72" />
         BIT-WiFi
       </div>
     </div>
     <a class="skip" href="#welcome">Skip to content</a>
     <header>
       <div class="wrap bar">
-        <a class="brand" href="#home" aria-label="BIT-WiFi home"><img src="/mark.svg" width="40" height="34" alt="" />BIT-WiFi</a>
+        <a class="brand" href="#home" aria-label="BIT-WiFi home"><img class="bit-mark" src="/bit-mark.png" width="48" height="48" alt="" />BIT-WiFi</a>
         <nav aria-label="Main" id="navigation">
           <a href="#home" aria-current="location">Home</a>
           <a href="#plans">Wi-Fi plans</a>
@@ -79,14 +80,24 @@
         </div>
       </section>
 
-      <section id="plans" class="wrap block">
+      <section id="plans" class="wrap block" aria-labelledby="plans-heading">
         <div class="section-heading" data-reveal>
           <p class="eyebrow">Wi-Fi plans</p>
-          <h2>Choose your time online</h2>
-          <p>Unlimited data on every plan. All prices in USD.</p>
+          <h2 id="plans-heading">Choose your time online</h2>
+          <p>Unlimited data on every plan. Prices in USD.</p>
         </div>
-        <div id="passes"></div>
-        <p class="family"><i data-lucide="house-wifi"></i><span>Need Family Wi-Fi? <a href="https://wa.me/263783948647?text=Hi%20Tafadzwa%2C%20could%20I%20get%20a%20quote%20for%20Family%20Wi-Fi%3F" target="_blank" rel="noopener noreferrer">Get a quote on WhatsApp</a></span></p>
+        <div id="passes">
+          <article class="family" data-reveal>
+            <a class="pass" href="https://wa.me/263783948647?text=Hi%20Tafadzwa%2C%20could%20I%20get%20a%20quote%20for%20Family%20Wi-Fi%3F" target="_blank" rel="noopener noreferrer" aria-label="Family Wi-Fi · Get a quote on WhatsApp">
+              <span class="pass-name"><i data-lucide="house-wifi"></i>Family Wi-Fi</span>
+              <span class="quote">Get a quote</span>
+            </a>
+          </article>
+        </div>
+        <div class="plan-note">
+          <span><i data-lucide="wallet"></i> Pay with EcoCash or cash</span>
+          <a href="#how">How to connect <i data-lucide="arrow-down"></i></a>
+        </div>
       </section>
 
       <section id="how">
@@ -181,7 +192,7 @@
     </main>
     <footer>
       <div class="wrap">
-        <a class="brand" href="#home"><img src="/mark.svg" width="34" height="30" alt="" />BIT-WiFi</a>
+        <a class="brand" href="#home"><img class="bit-mark" src="/bit-mark.png" width="40" height="40" alt="" />BIT-WiFi</a>
         <small>© BIT-WiFi Zimbabwe</small>
         <a href="#about"><i data-lucide="map-pin"></i> Hillside Extension, Masvingo</a>
         <a href="#home">Back to top <i data-lucide="arrow-up"></i></a>
