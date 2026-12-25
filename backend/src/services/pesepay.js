@@ -27,6 +27,7 @@ export function decryptPayload(payload, encryptionKey) {
 
 export class PesepaySandbox {
   constructor({ integrationKey, encryptionKey, resultUrl, fetcher = fetch }) {
+    this.testNumbersOnly = true;
     this.integrationKey = integrationKey;
     this.encryptionKey = encryptionKey;
     this.resultUrl = resultUrl;

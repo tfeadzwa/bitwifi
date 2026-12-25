@@ -1,3 +1,4 @@
+import { routes } from './routes.js';
 import { accessLog, limit, errors, failure } from './middleware/http.js';
 import express from 'express';
 import cors from 'cors';
@@ -12,7 +13,7 @@ function equalSecret(a, b) {
   return right.length > 0 && left.length === right.length && timingSafeEqual(left, right);
 }
 
-export function createApp({ db, config, provider }) {
+export function createApp({ db, config, provider, checkout }) {
   const app = express();
   app.disable('x-powered-by');
   app.use(helmet());
@@ -26,14 +27,17 @@ export function createApp({ db, config, provider }) {
       },
     }),
   );
-  app.use(express.json({ limit: '32kb' }));
+  app.use(express.json({ limit: '64kb' }));
 
   app.get('/health', (_req, res) =>
     res.json({ status: 'ok', service: 'bitwifi-api', mode: 'local' }),
   );
   app.get('/ready', async (_req, res) => {
     try {
-      await db.query('SELECT 1 FROM schema_migrations LIMIT 1');
+      const check = await db.query(
+        "SELECT 1 FROM schema_migrations WHERE name='003_sms_statuses.sql'",
+      );
+      if (!check.rows.length) throw Error('Missing migrations');
       res.json({ status: 'ready', database: 'connected' });
     } catch {
       res.status(503).json({ status: 'unavailable', database: 'not ready' });
@@ -55,9 +59,10 @@ export function createApp({ db, config, provider }) {
     });
   });
 
-  if (config.enableSandboxPayments && provider) {
+  if (checkout) app.use('/api/v1', routes(db, checkout, config));
+  if (config.enableSandboxPayments && provider && (!checkout || config.diagnostics)) {
     const service = new OrderService(db, provider);
-    app.post('/api/v1/sandbox/orders', async (req, res) => {
+    app.post('/api/v1/sandbox/orders', limit(5), async (req, res) => {
       const { order, created } = await service.create({
         packageId: req.body?.packageId,
         customerPhone: req.body?.customerPhone,
