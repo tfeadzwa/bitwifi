@@ -1,0 +1,162 @@
+import { expect, test as base } from '@playwright/test'
+import { preview } from 'vite'
+import { readFileSync } from 'node:fs'
+
+const headers = readFileSync('public/_headers', 'utf8')
+const policy = headers.match(/Content-Security-Policy: (.+)/)[1]
+
+const test = base.extend({
+  baseURL: async ({}, use) => {
+    const server = await preview({
+      preview: { host: '127.0.0.1', port: 4193, headers: { 'Content-Security-Policy': policy } }
+    })
+    try {
+      await use(server.resolvedUrls.local[0])
+    } finally {
+      await server.close()
+    }
+  },
+})
+
+test('welcome, on-demand illustrations, and motion', async ({ page }) => {
+  const images = []
+  page.on('request', req => {
+    if (req.url().endsWith('.webp')) images.push(req.url())
+  })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  await expect(page.locator('.splash')).toBeVisible()
+  const ring = page.locator('.splash-wave svg path[stroke]').first()
+  await expect(ring).toBeVisible()
+  const start = await ring.getAttribute('d')
+  await expect.poll(() => ring.getAttribute('d')).not.toBe(start)
+  await page.waitForSelector('.splash.leaving', { state: 'attached', timeout: 5000 })
+  await expect(page.locator('.splash')).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('You’re online.')
+  expect(images).toHaveLength(1)
+  await expect(page.getByRole('link', { name: /Speed test/ })).toHaveAttribute('href', 'https://speed.cloudflare.com/')
+  const next = page.getByRole('button', { name: 'Next image' })
+  const selected = page.locator('#scenery img:last-child')
+  await next.click()
+  await expect(selected).toHaveAttribute('src', '/images/stars.webp')
+  await next.click()
+  await expect(selected).toHaveAttribute('src', '/images/globe.webp')
+  await next.click()
+  await expect(selected).toHaveAttribute('src', '/images/orbit.webp')
+  await page.getByRole('button', { name: 'Previous image' }).click()
+  await expect(selected).toHaveAttribute('src', '/images/globe.webp')
+  await page.getByRole('button', { name: 'The Milky Way' }).click()
+  await expect(selected).toHaveAttribute('src', '/images/stars.webp')
+  await expect(page.locator('.dots [aria-current]')).toHaveAccessibleName('The Milky Way')
+  await page.getByText('Explore plans').click()
+  await expect(page.locator('article').first()).toHaveCSS('opacity', '1')
+  await expect(page.locator('nav [aria-current]')).toHaveText('Wi-Fi plans')
+})
+
+test('welcome skips on interaction and deep links', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/#home')
+  await expect(page.locator('.splash')).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('.splash')).toHaveCount(0, { timeout: 500 })
+  await page.goto('/?test#plans')
+  await expect(page.locator('.splash')).toHaveCount(0)
+})
+
+test('Christmas redirect plays both animations once, then clears the marker', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T22:15:00Z')) // Midnight in Harare
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const requests = []
+  page.on('request', request => {
+    if (/\/(confetti|rocket)\.json/.test(request.url())) requests.push(request.url())
+  })
+  await page.goto('/?login=success')
+  await expect(page).toHaveURL('/')
+  await expect(page.locator('.rocket svg')).toBeVisible()
+  await expect(page.locator('.confetti svg')).toBeVisible()
+  await expect(page.locator('.celebration')).toHaveCount(0, { timeout: 7500 })
+  await page.reload()
+  await expect(page.locator('.splash')).toHaveCount(0)
+  expect(requests).toHaveLength(2)
+  await page.getByRole('link', { name: 'FAQs' }).click()
+  await expect(page.locator('#faq .chatbot svg')).toBeVisible()
+})
+
+test('FAQ chatbot keeps moving after its first cycle', async ({ page }) => {
+  const { ip, op, fr } = JSON.parse(readFileSync('public/animations/chatbot.json', 'utf8'))
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/#faq')
+  const robot = page.locator('#faq .chatbot svg')
+  await expect(robot).toBeInViewport()
+  await page.waitForTimeout((op - ip) * 1000 / fr + 500)
+  const frame = () => robot.evaluate(svg => svg.innerHTML)
+  const initial = await frame()
+  await expect.poll(async () => (await frame()) !== initial).toBe(true)
+})
+
+test('ordinary dates and reduced motion skip holiday assets', async ({ page }) => {
+  const requests = []
+  page.on('request', request => {
+    if (/\/(confetti|rocket)\.json/.test(request.url())) requests.push(request.url())
+  })
+  await page.clock.setFixedTime(new Date('2026-12-31T22:01:00Z'))
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/?login=success')
+  await expect(page.locator('.splash')).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveText('Connected')
+  await page.clock.setFixedTime(new Date('2027-12-25T09:00:00Z'))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/?login=success')
+  await expect(page.getByRole('status')).toHaveText('Connected')
+  expect(requests).toHaveLength(0)
+})
+
+test('prices match all seven seeded packages and open the right voucher details', async ({ page }) => {
+  const sql = readFileSync('../backend/database/migrations/001_initial.sql', 'utf8')
+  const catalog = [...sql.matchAll(/\('[^']+', '([^']+)', (\d+), (\d+)\)/g)]
+  expect(catalog).toHaveLength(7)
+  await page.goto('/#plans')
+  for (const [, duration, , cents] of catalog) {
+    const card = page.locator('article').filter({ hasText: duration })
+    if (await card.locator('select').count()) await card.locator('select').selectOption({ label: duration })
+    const price = '$' + (Number(cents) / 100).toFixed(2)
+    await expect(card.locator('strong')).toHaveText(price)
+    await card.getByRole('button').click()
+    await expect(page.getByRole('dialog')).toHaveAccessibleName(duration + ' · ' + price)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+})
+
+test('captive HTML response, retry and loss of network', async ({ page, context }) => {
+  await page.route('**/online.txt', route => route.fulfill({ contentType: 'text/html', body: '<p>Sign in</p>' }), { times: 1 })
+  await page.goto('/')
+  await expect(page.getByRole('status')).toHaveText('Connection unconfirmed')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('status')).toHaveText('Connected')
+  await context.setOffline(true)
+  await expect(page.getByRole('status')).toHaveText('Offline')
+  await context.setOffline(false)
+  await expect(page.getByRole('status')).toHaveText('Connected')
+})
+
+test('mobile navigation, FAQ, help and reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await expect(page.locator('.splash')).toHaveCount(0)
+  await expect(page.locator('h1')).toHaveCSS('animation-name', 'none')
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.getByRole('link', { name: 'FAQs' }).click()
+  await expect(page.getByRole('navigation')).toBeHidden()
+  await page.locator('#faq summary').first().click()
+  await expect(page.locator('#faq details p').first()).toBeVisible()
+  await page.getByText('Get connection help').click()
+  await page.locator('#support summary').first().click()
+  await expect(page.locator('#support details p').first()).toBeVisible()
+  await page.getByLabel('Close help').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  for (const width of [320, 350, 390, 700, 768, 820, 920, 1041, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  }
+})

@@ -1,0 +1,46 @@
+# BIT-WiFi frontend
+
+Public landing page for bitwifi.co.zw and the intended destination after a successful Ruijie sign-in. Vite bundles the page, icons and DM Sans into a static site. The backend and PostgreSQL can stay offline.
+
+## Local development
+
+Use Node.js 24 from this directory.
+
+```powershell
+npm.cmd ci
+npm.cmd run dev
+```
+
+Run `npm.cmd test` to build and run the Playwright checks with installed Chrome. Set `$env:BROWSER_CHANNEL = "msedge"` to use Edge instead. Tests use the repository’s first SQL migration to check the public prices. Use `npm.cmd run preview` to serve a completed build.
+
+## Welcome animation
+
+The short welcome uses a local Lottie copy of [Wave Animation by SM Rony](https://lottiefiles.com/free-animation/wave-animation-HPp5vFlFdG) with BIT-WiFi colours. It plays at double speed and begins fading after the first complete cycle. The animation and its modifications are distributed under the [Lottie Simple License](https://lottiefiles.com/page/license). It plays on a fresh home page load and skips on interaction, direct section links or reduced motion. The frontend receives no authenticated login event.
+
+## Christmas arrival and FAQ
+
+Use `https://bitwifi.co.zw/?login=success` as the Ruijie success redirect. The frontend removes the marker from browser history immediately so refreshes do not repeat the celebration. This is a visual trigger only. Anyone can open the URL, and it grants no access. Keep credentials and user details out of the redirect.
+
+The rocket and confetti play once after the welcome and a successful reachability check from 24 to 31 December inclusive, using Harare time each year. Interacting with the page skips the effects. The FAQ illustration loads when it comes into view. Reduced motion skips the welcome and celebration and shows a still FAQ illustration.
+
+The local JSON animations are [Confetti by Shubh Dubey](https://lottiefiles.com/free-animation/confetti-3ofTs67sBx), [Businessman flies up with rocket](https://lottiefiles.com/free-animation/businessman-flies-up-with-rocket-gm3rBUebOt) and [Live chatbot](https://lottiefiles.com/free-animation/live-chatbot-umPtBW5amb), both by Abdul Latif. They are distributed under the [Lottie Simple License](https://lottiefiles.com/page/license).
+
+## Cloudflare Pages
+
+For a Pages project connected to the bitwifi repository, use these [build settings](https://developers.cloudflare.com/pages/configuration/build-configuration/).
+
+| Setting | Value |
+| --- | --- |
+| Root directory | `frontend` |
+| Build command | `npm run build` |
+| Output directory | `dist` |
+| NODE_VERSION | `24` |
+
+For a manual upload, build locally and upload only the contents of `frontend/dist`. No backend secrets are needed. The build includes `_headers` and the small `online.txt` connectivity check.
+
+## Before going live
+
+- Confirm the seven USD prices in `src/main.js`, voucher instructions and local support arrangements with the hotspot operator. Catalogue edits in the admin system do not automatically update this static page. Family Wi-Fi is quotation only.
+- Review the Pages preview on a physical phone and verify the success redirect above after setting up the custom domain.
+- Check sign-in, reconnect and expiry on the actual network. The connection badge checks whether the browser can retrieve this site's expected response on load and when its network state changes. It cannot identify a particular Wi-Fi network, verify a session, or measure remaining time. The Speed test link opens Cloudflare in a new tab.
+- Keep the local mock billing service private. The landing page never collects payment or issues vouchers.

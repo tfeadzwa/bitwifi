@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en-ZW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#061b34" />
+    <meta name="description" content="Explore BIT-WiFi hotspot plans in Zimbabwe, from 30 minutes to 30 days of unlimited internet. Check your connection and find help getting online." />
+    <title>BIT-WiFi | Unlimited hotspot internet in Zimbabwe</title>
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <div class="splash" aria-hidden="true">
+      <div class="splash-logo">
+        <div class="splash-wave"></div>
+        <img src="/mark.svg" alt="" width="68" height="58" />
+        BIT-WiFi
+      </div>
+    </div>
+    <a class="skip" href="#welcome">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="#home" aria-label="BIT-WiFi home"><img src="/mark.svg" width="40" height="34" alt="" />BIT-WiFi</a>
+        <nav aria-label="Main" id="navigation">
+          <a href="#home" aria-current="location">Home</a>
+          <a href="#plans">Wi-Fi plans</a>
+          <a href="#how">How it works</a>
+          <a href="#faq">FAQs</a>
+        </nav>
+        <button class="glass help-button" data-help><i data-lucide="headset"></i> Get help</button>
+        <button id="toggle" aria-expanded="false" aria-controls="navigation" aria-label="Menu">
+          <i data-lucide="menu"></i><i data-lucide="x"></i>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section id="home" class="hero" aria-labelledby="welcome">
+        <div class="sky" aria-hidden="true">
+          <div id="scenery">
+            <img class="show" fetchpriority="high" src="/images/orbit.webp" alt="" />
+          </div>
+          <div class="stars"></div>
+        </div>
+        <div class="wrap hero-inner">
+          <div class="message" data-state="pending">
+            <div class="status" role="status"><span></span><strong>Checking connection</strong></div>
+            <h1 id="welcome">Welcome<span>.</span></h1>
+            <p>Welcome to BIT-WiFi. Stream, work and stay in touch with unlimited internet.</p>
+            <div class="actions">
+              <a class="btn primary" href="#plans">Explore plans <i data-lucide="arrow-down"></i></a>
+              <a class="btn glass" href="https://speed.cloudflare.com/" target="_blank" rel="noopener noreferrer" aria-label="Speed test on Cloudflare (opens in new tab)">
+                <i data-lucide="gauge"></i> Speed test
+              </a>
+              <button class="btn glass" id="retry"><i data-lucide="refresh-cw"></i> Try again</button>
+            </div>
+          </div>
+          <div class="hero-footer">
+            <a href="#plans" class="scroll"><span></span>Scroll to explore</a>
+            <div class="gallery" role="group" aria-label="Views from space">
+              <button class="circle glass" aria-label="Previous image"><i data-lucide="arrow-left"></i></button>
+              <div class="dots">
+                <button aria-label="Sunrise over Africa" aria-current="true"></button>
+                <button aria-label="The Milky Way"></button>
+                <button aria-label="Earth from space"></button>
+              </div>
+              <button class="circle glass" aria-label="Next image"><i data-lucide="arrow-right"></i></button>
+              <span class="image-error" role="alert"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="plans" class="wrap block">
+        <div class="section-heading" data-reveal>
+          <p class="eyebrow">Wi-Fi plans</p>
+          <h2>Choose your time online</h2>
+          <p>Unlimited data on every plan. All prices in USD.</p>
+        </div>
+        <div id="passes"></div>
+        <p class="family"><i data-lucide="house-wifi"></i>Need Family Wi-Fi? Ask for a quote at your BIT-WiFi hotspot.</p>
+      </section>
+
+      <section id="how">
+        <div class="wrap block">
+          <div class="section-heading" data-reveal>
+            <p class="eyebrow">How it works</p>
+            <h2>Getting connected</h2>
+          </div>
+          <ol class="steps">
+            <li data-reveal>
+              <i data-lucide="ticket"></i>
+              <h3>Pick a voucher</h3>
+              <p>Choose how much time you need and ask for a voucher at your BIT-WiFi hotspot.</p>
+            </li>
+            <li data-reveal>
+              <i data-lucide="wifi"></i>
+              <h3>Join the hotspot</h3>
+              <p>Open Wi-Fi settings on your device and select the BIT-WiFi network. Tap the sign-in prompt.</p>
+            </li>
+            <li data-reveal>
+              <i data-lucide="globe"></i>
+              <h3>Enter your code</h3>
+              <p>Use your voucher on the sign-in page. Once you’re online, open your favourite app or website.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="faq" class="wrap block">
+        <div class="faq-intro" data-reveal>
+          <p class="eyebrow">FAQs</p>
+          <h2>Common questions</h2>
+          <button data-help class="text-link"><i data-lucide="headset"></i> Get connection help <i data-lucide="arrow-up-right"></i></button>
+          <div class="chatbot" aria-hidden="true"></div>
+        </div>
+        <div class="questions" data-reveal>
+          <details>
+            <summary>Do I need to keep this page open?</summary>
+            <p>No. After signing in, you can close this page and use your apps. Closing the page won’t pause your plan.</p>
+          </details>
+          <details>
+            <summary>How much data can I use?</summary>
+            <p>Every hotspot plan includes unlimited data for the time you choose. The monthly plan covers 30 days.</p>
+          </details>
+          <details>
+            <summary>Where do I get more time?</summary>
+            <p>Ask for another voucher at your BIT-WiFi hotspot. When your current plan ends, sign in with the new code.</p>
+          </details>
+          <details>
+            <summary>Why isn’t the sign-in page opening?</summary>
+            <p>Check that you’ve joined BIT-WiFi and look for a network sign-in notification. If it’s missing, turn Wi-Fi off and back on, then rejoin the hotspot.</p>
+          </details>
+          <details>
+            <summary>What if my voucher doesn’t work?</summary>
+            <p>Check the code for extra spaces or missing characters. If it’s still rejected, take your voucher and proof of purchase to the hotspot where you got it.</p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <a class="brand" href="#home"><img src="/mark.svg" width="34" height="30" alt="" />BIT-WiFi</a>
+        <small>© BIT-WiFi Zimbabwe</small>
+        <a href="#home">Back to top <i data-lucide="arrow-up"></i></a>
+      </div>
+    </footer>
+
+    <dialog id="support" aria-labelledby="support-heading">
+      <button class="circle close" aria-label="Close help"><i data-lucide="x"></i></button>
+      <i data-lucide="headset"></i>
+      <h2 id="support-heading">Connection help</h2>
+      <div class="questions">
+        <details>
+          <summary>I can’t get online</summary>
+          <p>Turn on Wi-Fi and select BIT-WiFi. Tap the sign-in notification and enter your voucher code. If you’ve already signed in, reconnect and check if your plan has expired.</p>
+        </details>
+        <details>
+          <summary>My connection feels slow</summary>
+          <p>Move closer to the hotspot and pause any large downloads. Check your connection with <a href="https://speed.cloudflare.com/" target="_blank" rel="noopener noreferrer">Cloudflare’s speed test</a> in a new tab.</p>
+        </details>
+        <details>
+          <summary>I need help with my voucher</summary>
+          <p>Enter the code exactly as printed. For a lost or rejected voucher, ask the staff at your hotspot for help and have your proof of purchase ready.</p>
+        </details>
+      </div>
+      <p>Still stuck? Ask the staff at your BIT-WiFi hotspot for assistance.</p>
+    </dialog>
+    <dialog id="plan" aria-labelledby="plan-heading">
+      <button class="circle close" aria-label="Close plan"><i data-lucide="x"></i></button>
+      <i data-lucide="ticket"></i>
+      <h2 id="plan-heading"></h2>
+      <p id="terms"></p>
+      <h3>Getting this plan</h3>
+      <p>Show this plan to the staff at your BIT-WiFi hotspot and ask for a voucher. Use the code on the network sign-in page when you’re ready to connect.</p>
+      <button class="btn primary close">Got it <i data-lucide="check"></i></button>
+    </dialog>
+  </body>
+</html>

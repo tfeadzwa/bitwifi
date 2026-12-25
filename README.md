@@ -1,5 +1,9 @@
 # BIT-WiFi
 
+The [public frontend](frontend/README.md) lives in `frontend/` and builds independently for Cloudflare Pages. It is the intended landing page after hotspot sign-in.
+
+## Backend
+
 Local Wi-Fi billing backend for a future Ruijie Cloud captive portal. Express 5, Node.js 24 LTS, native PostgreSQL driver and SQL migrations. The existing portal stays on Ruijie Cloud. Production startup, live payments and live SMS are disabled.
 
 ## Run on Windows
