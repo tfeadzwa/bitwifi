@@ -19,9 +19,9 @@ The short welcome uses a local Lottie copy of [Wave Animation by SM Rony](https:
 
 ## Christmas arrival and FAQ
 
-Use `https://bitwifi.co.zw/?login=success` as the Ruijie success redirect. The frontend removes the marker from browser history immediately so refreshes do not repeat the celebration. This is a visual trigger only. Anyone can open the URL, and it grants no access. Keep credentials and user details out of the redirect.
+Use `https://bitwifi.co.zw/` as the Ruijie success redirect. Existing redirects with `?login=success` still work. The frontend removes the marker from the URL and does not use it to authenticate visitors. Keep credentials and user details out of the redirect.
 
-The rocket and confetti play once after the welcome and a successful reachability check from 24 to 31 December inclusive, using Harare time each year. Interacting with the page skips the effects. The FAQ illustration loads when it comes into view. Reduced motion skips the welcome and celebration and shows a still FAQ illustration.
+The rocket and confetti play once per homepage load, including refreshes, from 24 December through 31 January inclusive each year in Harare time. They start after the welcome and a successful reachability check. Direct section links and interaction during the welcome skip the effects. The FAQ illustration loads when it comes into view. Reduced motion skips the welcome and celebration and shows a still FAQ illustration.
 
 The local JSON animations are [Confetti by Shubh Dubey](https://lottiefiles.com/free-animation/confetti-3ofTs67sBx), [Businessman flies up with rocket](https://lottiefiles.com/free-animation/businessman-flies-up-with-rocket-gm3rBUebOt) and [Live chatbot](https://lottiefiles.com/free-animation/live-chatbot-umPtBW5amb), both by Abdul Latif. They are distributed under the [Lottie Simple License](https://lottiefiles.com/page/license).
 

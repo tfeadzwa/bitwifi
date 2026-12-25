@@ -1,13 +1,8 @@
-// The success marker is a one-use presentation hint, never a session credential.
-function christmasArrival() {
-  const url = new URL(location.href)
-  if (url.searchParams.get('login') !== 'success') return false
-  url.searchParams.delete('login')
-  history.replaceState(history.state, '', url)
-  const date = new Intl.DateTimeFormat('en-GB', {
+function isChristmasSeason() {
+  const [day, month] = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Africa/Harare', day: '2-digit', month: '2-digit',
-  }).format(new Date())
-  return /^(2[4-9]|3[01])\/12$/.test(date)
+  }).format(new Date()).split('/').map(Number)
+  return (month === 12 && day >= 24) || month === 1
 }
 
 async function loadAsset(name) {
@@ -66,7 +61,13 @@ export function playWelcome(motion) {
 }
 
 export function prepareCelebration(motion, welcome) {
-  if (!christmasArrival() || motion.matches || scrollY || (location.hash && location.hash !== '#home')) return
+  // Keep old hotspot redirects clean without requiring a login to celebrate.
+  const url = new URL(location.href)
+  if (url.searchParams.get('login') === 'success') {
+    url.searchParams.delete('login')
+    history.replaceState(history.state, '', url)
+  }
+  if (!isChristmasSeason() || motion.matches || scrollY || (location.hash && location.hash !== '#home')) return
 
   // Hold the hero under the pointer if a visitor presses a link mid-transition.
   const hero = document.querySelector('.hero-inner')

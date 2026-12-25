@@ -83,11 +83,11 @@ test('mobile hero centers the message, actions and gallery on ordinary visits', 
   }
 })
 
-test('mobile hero moves up only while the login celebration is visible', async ({ page }) => {
+test('mobile hero moves up only while the holiday celebration is visible', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.clock.setFixedTime(new Date('2026-12-25T10:00:00Z'))
+  await page.clock.setFixedTime(new Date('2026-12-31T22:00:00Z')) // 1 January in Harare
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.goto('/?login=success')
+  await page.goto('/')
   const centerY = async () => {
     const box = await page.locator('.message').boundingBox()
     return box.y + box.height / 2
@@ -117,21 +117,23 @@ test('a tap on Explore plans during the celebration still opens the plans', asyn
   await expect(page.locator('.celebration')).toHaveCount(0)
 })
 
-test('Christmas redirect plays both animations once, then clears the marker', async ({ page }) => {
-  await page.clock.setFixedTime(new Date('2026-12-23T22:15:00Z')) // Midnight in Harare
+test('the homepage celebrates from 24 December through the last second of 31 January in Harare', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T22:00:00Z'))
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const requests = []
   page.on('request', request => {
     if (/\/(confetti|rocket)\.json/.test(request.url())) requests.push(request.url())
   })
-  await page.goto('/?login=success')
-  await expect(page).toHaveURL('/')
+  await page.goto('/')
   await expect(page.locator('.rocket svg')).toBeVisible()
   await expect(page.locator('.confetti svg')).toBeVisible()
   await expect(page.locator('.celebration')).toHaveCount(0, { timeout: 7500 })
-  await page.reload()
-  await expect(page.locator('.splash')).toHaveCount(0)
   expect(requests).toHaveLength(2)
+  await page.clock.setFixedTime(new Date('2027-01-31T21:59:59Z'))
+  await page.reload()
+  await expect(page.locator('.rocket svg')).toBeVisible()
+  await expect(page.locator('.confetti svg')).toBeVisible()
+  expect(requests).toHaveLength(4)
   await page.getByRole('link', { name: 'FAQs' }).click()
   await expect(page.locator('#faq .chatbot svg')).toBeVisible()
 })
@@ -153,11 +155,14 @@ test('ordinary dates and reduced motion skip holiday assets', async ({ page }) =
   page.on('request', request => {
     if (/\/(confetti|rocket)\.json/.test(request.url())) requests.push(request.url())
   })
-  await page.clock.setFixedTime(new Date('2026-12-31T22:01:00Z'))
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.goto('/?login=success')
-  await expect(page.locator('.splash')).toHaveCount(0)
-  await expect(page.getByRole('status')).toHaveText('Connected')
+  for (const time of ['2026-12-23T21:59:59Z', '2027-01-31T22:00:00Z']) {
+    await page.clock.setFixedTime(new Date(time))
+    await page.goto('/?login=success')
+    await expect(page).toHaveURL('/')
+    await expect(page.locator('.splash')).toHaveCount(0)
+    await expect(page.getByRole('status')).toHaveText('Connected')
+  }
   await page.clock.setFixedTime(new Date('2027-12-25T09:00:00Z'))
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/?login=success')
