@@ -11,14 +11,18 @@ function cipherParameters(encryptionKey) {
 export function encryptPayload(data, encryptionKey) {
   const [key, iv] = cipherParameters(encryptionKey);
   const cipher = createCipheriv('aes-256-cbc', key, iv);
-  return Buffer.concat([cipher.update(JSON.stringify(data), 'utf8'), cipher.final()]).toString('base64');
+  return Buffer.concat([cipher.update(JSON.stringify(data), 'utf8'), cipher.final()]).toString(
+    'base64',
+  );
 }
 export function decryptPayload(payload, encryptionKey) {
   const [key, iv] = cipherParameters(encryptionKey);
   const decipher = createDecipheriv('aes-256-cbc', key, iv);
-  return JSON.parse(Buffer.concat([
-    decipher.update(Buffer.from(payload, 'base64')), decipher.final(),
-  ]).toString('utf8'));
+  return JSON.parse(
+    Buffer.concat([decipher.update(Buffer.from(payload, 'base64')), decipher.final()]).toString(
+      'utf8',
+    ),
+  );
 }
 
 export class PesepaySandbox {
@@ -40,15 +44,22 @@ export class PesepaySandbox {
     };
     if (data) options.body = JSON.stringify({ payload: encryptPayload(data, this.encryptionKey) });
     const response = await this.fetcher(url, options);
-    if (!response.ok) throw new Error('PesePay sandbox request failed (HTTP ' + response.status + ').');
+    if (!response.ok)
+      throw new Error('PesePay sandbox request failed (HTTP ' + response.status + ').');
     const envelope = await response.json();
-    if (typeof envelope?.payload !== 'string') throw new Error('Unexpected PesePay response envelope.');
+    if (typeof envelope?.payload !== 'string')
+      throw new Error('Unexpected PesePay response envelope.');
     return decryptPayload(envelope.payload, this.encryptionKey);
   }
 
   // https://developers.pesepay.com/api/make-payment/
   makeEcocashPayment({ id, customerPhone, priceCents, currency }) {
-    if (currency !== 'USD' || !Number.isSafeInteger(priceCents) || priceCents < 100 || priceCents > 50000) {
+    if (
+      currency !== 'USD' ||
+      !Number.isSafeInteger(priceCents) ||
+      priceCents < 100 ||
+      priceCents > 50000
+    ) {
       throw new Error('EcoCash USD amount is outside the documented $1–$500 range.');
     }
     if (!/^07\d{8}$/.test(customerPhone)) throw new Error('Invalid Zimbabwe phone number.');
@@ -67,7 +78,8 @@ export class PesepaySandbox {
 
   // https://developers.pesepay.com/api/check-payment-status/
   checkPayment(referenceNumber) {
-    if (typeof referenceNumber !== 'string' || !referenceNumber) throw new Error('Missing payment reference.');
+    if (typeof referenceNumber !== 'string' || !referenceNumber)
+      throw new Error('Missing payment reference.');
     return this.request('/v1/payments/check-payment', { query: { referenceNumber } });
   }
 }

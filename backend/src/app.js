@@ -1,3 +1,4 @@
+import { accessLog, limit, errors, failure } from './middleware/http.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -6,7 +7,8 @@ import { HttpError, OrderService, publicOrder } from './services/orders.js';
 
 function equalSecret(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
-  const left = Buffer.from(a), right = Buffer.from(b);
+  const left = Buffer.from(a),
+    right = Buffer.from(b);
   return right.length > 0 && left.length === right.length && timingSafeEqual(left, right);
 }
 
@@ -14,15 +16,21 @@ export function createApp({ db, config, provider }) {
   const app = express();
   app.disable('x-powered-by');
   app.use(helmet());
-  app.use(cors({
-    origin(origin, callback) {
-      callback(null, !origin || config.corsOrigins.includes(origin));
-    },
-  }));
+  app.use(accessLog, limit(180));
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (origin && !config.corsOrigins.includes(origin))
+          return callback(new HttpError(403, 'Origin denied'));
+        callback(null, true);
+      },
+    }),
+  );
   app.use(express.json({ limit: '32kb' }));
-  app.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
-  app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'bitwifi-api', mode: 'local' }));
+  app.get('/health', (_req, res) =>
+    res.json({ status: 'ok', service: 'bitwifi-api', mode: 'local' }),
+  );
   app.get('/ready', async (_req, res) => {
     try {
       await db.query('SELECT 1 FROM schema_migrations LIMIT 1');
@@ -35,11 +43,16 @@ export function createApp({ db, config, provider }) {
     const { rows } = await db.query(
       'SELECT id, name, duration_minutes, price_cents, currency FROM wifi_packages WHERE active = true ORDER BY duration_minutes',
     );
-    res.json({ packages: rows.map(row => ({
-      id: row.id, name: row.name, durationMinutes: row.duration_minutes,
-      priceCents: row.price_cents, currency: row.currency,
-      ecocashUsdEligible: row.price_cents >= 100 && row.price_cents <= 50000,
-    })) });
+    res.json({
+      packages: rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        durationMinutes: row.duration_minutes,
+        priceCents: row.price_cents,
+        currency: row.currency,
+        ecocashUsdEligible: row.price_cents >= 100 && row.price_cents <= 50000,
+      })),
+    });
   });
 
   if (config.enableSandboxPayments && provider) {
@@ -71,13 +84,7 @@ export function createApp({ db, config, provider }) {
       res.sendStatus(202);
     });
   }
-  app.use((_req, res) => res.status(404).json({ error: 'Not found' }));
-  app.use((err, _req, res, _next) => {
-    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-    if (err instanceof SyntaxError && err.status === 400) return res.status(400).json({ error: 'Invalid JSON' });
-    if (err.status === 413) return res.status(413).json({ error: 'Request too large' });
-    console.error('Request failed:', err.code ?? err.name);
-    res.status(500).json({ error: 'Internal server error' });
-  });
+  app.use((_req, res) => failure(res, 404, 'Not found', 'NOT_FOUND'));
+  app.use(errors);
   return app;
 }

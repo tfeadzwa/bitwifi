@@ -7,9 +7,13 @@ try {
   client = await pool.connect();
   await client.query('BEGIN');
   await client.query('SELECT pg_advisory_xact_lock(420018)');
-  await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
-  const applied = new Set((await client.query('SELECT name FROM schema_migrations')).rows.map(row => row.name));
-  for (const name of (await readdir(dir)).filter(name => /^\d+.*\.sql$/.test(name)).sort()) {
+  await client.query(
+    'CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())',
+  );
+  const applied = new Set(
+    (await client.query('SELECT name FROM schema_migrations')).rows.map((row) => row.name),
+  );
+  for (const name of (await readdir(dir)).filter((name) => /^\d+.*\.sql$/.test(name)).sort()) {
     if (applied.has(name)) continue;
     await client.query(await readFile(new URL(name, dir), 'utf8'));
     await client.query('INSERT INTO schema_migrations(name) VALUES ($1)', [name]);

@@ -7,7 +7,8 @@ export class HttpError extends Error {
     this.status = status;
   }
 }
-export const isUuid = (value) => typeof value === 'string' &&
+export const isUuid = (value) =>
+  typeof value === 'string' &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 export function normalizePhone(value) {
@@ -18,9 +19,14 @@ export function normalizePhone(value) {
 }
 export function publicOrder(row) {
   return {
-    id: row.id, packageId: row.package_id, currency: row.currency,
-    amountCents: row.amount_cents, state: row.state,
-    providerStatus: row.provider_status, createdAt: row.created_at, updatedAt: row.updated_at,
+    id: row.id,
+    packageId: row.package_id,
+    currency: row.currency,
+    amountCents: row.amount_cents,
+    state: row.state,
+    providerStatus: row.provider_status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
     sandbox: true,
   };
 }
@@ -41,17 +47,24 @@ export class OrderService {
     if (!isUuid(idempotencyKey)) throw new HttpError(400, 'Supply a UUID Idempotency-Key header.');
     const phone = normalizePhone(customerPhone);
     if (typeof packageId !== 'string') throw new HttpError(400, 'packageId is required.');
-    const existing = (await this.db.query(
-      'SELECT * FROM sandbox_orders WHERE idempotency_key = $1', [idempotencyKey],
-    )).rows[0];
+    const existing = (
+      await this.db.query('SELECT * FROM sandbox_orders WHERE idempotency_key = $1', [
+        idempotencyKey,
+      ])
+    ).rows[0];
     if (existing) return this.existing(existing, packageId, phone);
 
-    const pkg = (await this.db.query(
-      'SELECT * FROM wifi_packages WHERE id = $1 AND active = true', [packageId],
-    )).rows[0];
+    const pkg = (
+      await this.db.query('SELECT * FROM wifi_packages WHERE id = $1 AND active = true', [
+        packageId,
+      ])
+    ).rows[0];
     if (!pkg) throw new HttpError(404, 'Wi-Fi package not found.');
     if (pkg.price_cents < 100 || pkg.price_cents > 50000) {
-      throw new HttpError(422, 'EcoCash USD is not available for this package (documented minimum $1).');
+      throw new HttpError(
+        422,
+        'EcoCash USD is not available for this package (documented minimum $1).',
+      );
     }
     const id = randomUUID();
     const insert = await this.db.query(
@@ -61,7 +74,11 @@ export class OrderService {
       [id, idempotencyKey, pkg.id, phone, pkg.price_cents, pkg.currency],
     );
     if (!insert.rows.length) {
-      const row = (await this.db.query('SELECT * FROM sandbox_orders WHERE idempotency_key = $1', [idempotencyKey])).rows[0];
+      const row = (
+        await this.db.query('SELECT * FROM sandbox_orders WHERE idempotency_key = $1', [
+          idempotencyKey,
+        ])
+      ).rows[0];
       return this.existing(row, packageId, phone);
     }
 
@@ -70,9 +87,13 @@ export class OrderService {
     let result;
     try {
       result = await this.provider.makeEcocashPayment({
-        id, customerPhone: phone, priceCents: pkg.price_cents, currency: pkg.currency,
+        id,
+        customerPhone: phone,
+        priceCents: pkg.price_cents,
+        currency: pkg.currency,
       });
-      if (typeof result?.referenceNumber !== 'string' || !result.referenceNumber) throw new Error('Missing reference');
+      if (typeof result?.referenceNumber !== 'string' || !result.referenceNumber)
+        throw new Error('Missing reference');
     } catch {
       await this.db.query(
         "UPDATE sandbox_orders SET state='PAYMENT_UNKNOWN', updated_at=now() WHERE id=$1",
@@ -98,12 +119,19 @@ export class OrderService {
   async verify(id) {
     const order = await this.get(id);
     if (['PAID', 'FAILED', 'REVIEW_REQUIRED'].includes(order.state)) return order;
-    if (!order.provider_reference) throw new HttpError(409, 'No provider reference. Reconcile in the sandbox dashboard before attempting another payment.');
+    if (!order.provider_reference)
+      throw new HttpError(
+        409,
+        'No provider reference. Reconcile in the sandbox dashboard before attempting another payment.',
+      );
     let result;
     try {
       result = await this.provider.checkPayment(order.provider_reference);
     } catch {
-      throw new HttpError(502, 'Cannot verify the sandbox payment right now. Retry verification, not payment.');
+      throw new HttpError(
+        502,
+        'Cannot verify the sandbox payment right now. Retry verification, not payment.',
+      );
     }
     const next = classifyVerification(order, result);
     await this.db.query(
@@ -115,6 +143,10 @@ export class OrderService {
   }
 
   async byReference(reference) {
-    return (await this.db.query('SELECT id FROM sandbox_orders WHERE provider_reference = $1', [reference])).rows[0];
+    return (
+      await this.db.query('SELECT id FROM sandbox_orders WHERE provider_reference = $1', [
+        reference,
+      ])
+    ).rows[0];
   }
 }
