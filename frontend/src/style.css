@@ -38,6 +38,19 @@ svg { width: 1.25rem; height: 1.25rem; flex-shrink: 0; stroke-width: 1.85 }
 .btn { padding: 0 1.75rem; min-height: 56px; font-size: 1rem; letter-spacing: -.015em }
 .glass { background: #ffffff0c; border: 1px solid #ffffff66; backdrop-filter: blur(14px) }
 .primary { background: var(--cyan); color: var(--ink); gap: 1rem }
+a[href^="https://wa.me/"]::before {
+  content: '';
+  display: inline-block;
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: -.2em;
+  background-color: currentColor;
+  mask: url('/whatsapp.svg') center / contain no-repeat;
+}
+a[href^="https://wa.me/"]:not(.btn, .text-link)::before { margin-right: .3em }
+.btn[href^="https://wa.me/"] { gap: .65rem }
+.btn[href^="https://wa.me/"]::before { width: 1.45rem; height: 1.45rem }
 .circle { width: 44px; height: 44px }
 .btn:active, .circle:active { transform: scale(.97) }
 

@@ -1,6 +1,6 @@
 import {
   createIcons, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight,
-  MapPin, MessageCircle, Phone,
+  MapPin, Phone,
   ChevronDown, Gauge, Globe, Headset, HouseWifi, Menu, RefreshCw,
   Ticket, Wifi, X, Clock3, Sun, Sunset, MoonStar
 } from 'lucide'
@@ -55,7 +55,7 @@ for (const { name, icon, options } of plans) {
 }
 
 createIcons({
-  icons: { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, MapPin, MessageCircle, Phone,
+  icons: { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, MapPin, Phone,
     ChevronDown, Gauge, Globe, Headset, HouseWifi, Menu, RefreshCw,
     Ticket, Wifi, X, Clock3, Sun, Sunset, MoonStar },
   attrs: { 'aria-hidden': 'true' }
