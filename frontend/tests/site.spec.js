@@ -30,7 +30,8 @@ test('welcome, on-demand illustrations, and motion', async ({ page }) => {
   await expect(ring).toBeVisible()
   const start = await ring.getAttribute('d')
   await expect.poll(() => ring.getAttribute('d')).not.toBe(start)
-  await page.waitForSelector('.splash.leaving', { state: 'attached', timeout: 5000 })
+  // Sample every frame so a slower polling interval cannot miss the 450 ms fade.
+  await page.waitForFunction(() => document.querySelector('.splash.leaving') !== null, undefined, { polling: 'raf', timeout: 5000 })
   await expect(page.locator('.splash')).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('You’re online.')
   expect(images).toHaveLength(1)
@@ -182,8 +183,36 @@ test('prices match all seven seeded packages and open the right voucher details'
     await expect(card.locator('strong')).toHaveText(price)
     await card.getByRole('button').click()
     await expect(page.getByRole('dialog')).toHaveAccessibleName(duration + ' · ' + price)
+    const request = new URL(await page.locator('#request-plan').getAttribute('href'))
+    expect(request.origin + request.pathname).toBe('https://wa.me/263783948647')
+    expect(request.searchParams.get('text')).toContain(`${duration} (${price} USD)`)
+    await expect(page.locator('#plan .plan-call')).toHaveAttribute('href', 'tel:+263783948647')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+})
+
+test('location, coverage and contact links are accessible from the main menu', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('nav').getByText('About').click()
+  await expect(page.locator('#about-title')).toBeInViewport()
+  const map = new URL(await page.locator('.location').getAttribute('href'))
+  expect(map.origin + map.pathname).toBe('https://www.google.com/maps/search/')
+  expect(map.searchParams.get('query')).toBe('Hillside Extension, Masvingo, Zimbabwe')
+  await expect(page.locator('#about .text-link')).toHaveAttribute('href', /^https:\/\/wa\.me\/263783948647\?text=.*coverage/)
+  await expect(page.locator('.family a')).toHaveAttribute('href', /^https:\/\/wa\.me\/263783948647\?text=.*Family/)
+  await page.getByText('How do I pay for a voucher?').click()
+  await expect(page.locator('#faq details[open]')).toContainText('EcoCash')
+  await page.locator('#faq details[open] a').click()
+  await expect(page.locator('#contact address')).toBeInViewport()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.locator('nav').getByText('Contact').click()
+  await expect(page.locator('#contact address')).toBeInViewport()
+  await page.getByRole('button', { name: 'Get help' }).click()
+  for (const section of ['#contact', '#support']) {
+    await expect(page.locator(section + ' a[href="tel:+263783948647"]')).toContainText('+263 78 394 8647')
+    await expect(page.locator(section + ' a[href="https://wa.me/263783948647"]')).toHaveText('Chat on WhatsApp', { ignoreCase: true })
   }
 })
 

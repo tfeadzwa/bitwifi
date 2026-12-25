@@ -1,5 +1,6 @@
 import {
-  createIcons, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Check,
+  createIcons, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight,
+  MapPin, MessageCircle, Phone,
   ChevronDown, Gauge, Globe, Headset, HouseWifi, Menu, RefreshCw,
   Ticket, Wifi, X, Clock3, Sun, Sunset, MoonStar
 } from 'lucide'
@@ -21,6 +22,7 @@ const plans = [
 
 const price = cents => '$' + (cents / 100).toFixed(2)
 const plan = document.querySelector('#plan')
+const whatsapp = document.querySelector('#whatsapp').href
 for (const { name, icon, options } of plans) {
   const card = document.createElement('article')
   card.dataset.reveal = ''
@@ -44,13 +46,16 @@ for (const { name, icon, options } of plans) {
     plan.querySelector('h2').textContent = time + ' · ' + price(cents)
     plan.querySelector('#terms').textContent = 'Unlimited data for ' +
       (time === '1 month' ? '30 days' : time) + ' at a BIT-WiFi hotspot. Price in USD.'
+    const request = new URL(whatsapp)
+    request.searchParams.set('text', `Hi Tafadzwa, can I get a BIT-WiFi voucher for ${time} (${price(cents)} USD)?`)
+    plan.querySelector('#request-plan').href = request.href
     plan.showModal()
   })
   document.querySelector('#passes').append(card)
 }
 
 createIcons({
-  icons: { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Check,
+  icons: { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, MapPin, MessageCircle, Phone,
     ChevronDown, Gauge, Globe, Headset, HouseWifi, Menu, RefreshCw,
     Ticket, Wifi, X, Clock3, Sun, Sunset, MoonStar },
   attrs: { 'aria-hidden': 'true' }

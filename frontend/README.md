@@ -25,6 +25,12 @@ The rocket and confetti play once per homepage load, including refreshes, from 2
 
 The local JSON animations are [Confetti by Shubh Dubey](https://lottiefiles.com/free-animation/confetti-3ofTs67sBx), [Businessman flies up with rocket](https://lottiefiles.com/free-animation/businessman-flies-up-with-rocket-gm3rBUebOt) and [Live chatbot](https://lottiefiles.com/free-animation/live-chatbot-umPtBW5amb), both by Abdul Latif. They are distributed under the [Lottie Simple License](https://lottiefiles.com/page/license).
 
+## Contact and coverage
+
+The public call and WhatsApp links in `index.html` use the number listed in the BIT-WiFi sign-in portal. If the number changes, update the portal, the links and displayed numbers in `index.html`, and the contact checks in `tests/site.spec.js`. The voucher request in `src/main.js` uses the main WhatsApp link and adds the selected duration and USD price. Visitors review and send their own messages.
+
+The Google Maps link searches for Hillside Extension, Masvingo, Zimbabwe. It does not mark a storefront or guarantee coverage at any particular address.
+
 ## Cloudflare Pages
 
 For a Pages project connected to the bitwifi repository, use these [build settings](https://developers.cloudflare.com/pages/configuration/build-configuration/).
