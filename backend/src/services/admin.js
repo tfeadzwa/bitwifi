@@ -6,6 +6,7 @@ import { digest } from './checkout.js';
 import { HttpError } from './orders.js';
 import { importBatch, inventorySql } from './inventory.js';
 import { limit } from '../middleware/http.js';
+import { report } from './ruijie-sync.js';
 
 const derive = (password, salt) =>
   promisify(scrypt)(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
@@ -82,6 +83,7 @@ export function adminRouter(db) {
     req.actor = admin.username;
     next();
   });
+  router.get('/ruijie', async (_req, res) => ok(res, await report(db)));
   for (const [path, sql] of Object.entries(lists))
     router.get('/' + path, async (req, res) => {
       const page = Number(req.query.page ?? 1);

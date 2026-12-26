@@ -20,6 +20,7 @@
     "admin": "node --env-file=.env scripts/admin.js",
     "test:pg": "node --env-file=.env --test tests/checkout.pg.js",
     "docs": "node scripts/api-docs.js",
+    "ruijie:sync": "node --env-file=.env --env-file=.env.ruijie scripts/ruijie.js",
     "demo": "node --env-file=.env scripts/demo.js"
   },
   "dependencies": {

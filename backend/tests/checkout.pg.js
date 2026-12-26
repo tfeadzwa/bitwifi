@@ -10,6 +10,7 @@ import { createAdmin } from '../src/services/admin.js';
 import { deliver, mockSms } from '../src/services/sms.js';
 import { one } from '../src/db/transaction.js';
 import { sweep, startWorkers } from '../src/jobs/worker.js';
+import { budget, sync } from '../src/services/ruijie-sync.js';
 
 const secret = () => randomBytes(32).toString('hex');
 test('PostgreSQL checkout with injected providers', async (t) => {
@@ -111,6 +112,44 @@ test('PostgreSQL checkout with injected providers', async (t) => {
     );
     assert.equal((await call('/packages/trial')).data.priceCents, 250);
   });
+  await t.test(
+    'protected Ruijie snapshot checks quotas without mixing live and mock stock',
+    async () => {
+      assert.equal((await call('/admin/ruijie')).status, 401);
+      assert.equal((await call('/admin/ruijie', admin)).data.syncedAt, null);
+      const cloud = {
+        async profiles() {
+          return [
+            { profileId: 'a', name: 'Daily', minutes: 1440, durationMode: 0, quotaMB: 500 },
+            { profileId: 'b', name: '30min', minutes: 30, durationMode: 0, quotaMB: 0 },
+            { profileId: 'c', name: 'Recurring', minutes: 60, durationMode: 1, quotaMB: 0 },
+          ];
+        },
+        async inventory() {
+          return { total: 12, unused: 10 };
+        },
+      };
+      await sync(db, cloud, 42);
+      const snapshot = (await call('/admin/ruijie', admin)).data;
+      const byId = (id) => snapshot.packages.find((p) => p.id === id);
+      assert.equal(byId('1-day').status, 'QUOTA_MISMATCH');
+      assert.equal(byId('1-hour').status, 'NO_DURATION_MATCH');
+      assert.deepEqual(byId('30-minutes').candidates, ['b']);
+      assert.equal(snapshot.inventory.unused, 10);
+      assert.equal((await one(db, 'SELECT count(*)::int AS n FROM vouchers')).n, 1);
+      cloud.inventory = async () => {
+        throw Error('interrupted');
+      };
+      await assert.rejects(sync(db, cloud, 42), /interrupted/);
+      assert.deepEqual((await call('/admin/ruijie', admin)).data, snapshot);
+      const charge = budget(db);
+      await charge();
+      await db.query(
+        "INSERT INTO ruijie_requests SELECT now()-interval '2 hours' FROM generate_series(1,4500)",
+      );
+      await assert.rejects(charge(), /budget/);
+    },
+  );
   const body = { customerPhone: '0770000000', packageId: '2-days' };
   const key = randomUUID(),
     token = secret();

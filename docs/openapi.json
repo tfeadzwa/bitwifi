@@ -684,6 +684,39 @@
         ]
       }
     },
+    "/api/v1/admin/ruijie": {
+      "get": {
+        "summary": "Read latest Ruijie profile and inventory snapshot",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Read latest Ruijie profile and inventory snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "admin": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/orders": {
       "get": {
         "summary": "Admin - orders",

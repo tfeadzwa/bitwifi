@@ -4,6 +4,8 @@ The [public frontend](frontend/README.md) lives in `frontend/` and builds indepe
 
 ## Backend
 
+The [Ruijie Cloud integration](docs/RUIJIE.md) reads network profiles and voucher counts on demand. The local API serves the saved report to authenticated administrators. The Cloudflare frontend never loads the integration credentials.
+
 Local Wi-Fi billing backend for a future Ruijie Cloud captive portal. Express 5, Node.js 24 LTS, native PostgreSQL driver and SQL migrations. The existing portal stays on Ruijie Cloud. Production startup, live payments and live SMS are disabled.
 
 ## Run on Windows

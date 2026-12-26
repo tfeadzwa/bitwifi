@@ -187,6 +187,7 @@ post('/admin/auth/login', 'Sign in', {
   body: { username: 'admin', password: '{{adminPassword}}' },
 });
 post('/admin/auth/logout', 'Sign out', { auth: 'admin' });
+get('/admin/ruijie', 'Read latest Ruijie profile and inventory snapshot', { auth: 'admin' });
 for (const route of [
   'orders',
   'payments',

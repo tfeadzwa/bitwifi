@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRuijie } from '../src/services/ruijie.js';
+
+function setup(...bodies) {
+  const calls = [];
+  let charged = 0;
+  const cloud = createRuijie({
+    appid: 'test',
+    secret: 'test-only',
+    charge: async () => charged++,
+    fetcher: async (url, options) => {
+      calls.push({ url, options });
+      const body = bodies.shift();
+      if (body instanceof Error) throw body;
+      return Response.json(body);
+    },
+  });
+  return { calls, cloud, charged: () => charged };
+}
+const auth = { code: 0, accessToken: 'token-a' };
+const tree = {
+  code: 0,
+  groups: {
+    subGroups: [{ type: 'LOCATION', subGroups: [{ name: 'Test', groupId: 42, type: 'BUILDING' }] }],
+  },
+};
+test('fixed EU origin, documented login, project selection and single token refresh', async () => {
+  const { calls, cloud, charged } = setup(
+    auth,
+    tree,
+    { code: 4 },
+    { code: 0, accessToken: 'token-b' },
+    {
+      code: 0,
+      data: [
+        {
+          id: 12,
+          authProfileId: '9999999999999999999999999',
+          name: 'Week',
+          durationCtrlType: 0,
+          timePeriod: 10080,
+          quota: 0,
+          limitClients: 1,
+        },
+      ],
+    },
+  );
+  assert.deepEqual(await cloud.projects(), [{ id: 42, name: 'Test' }]);
+  const [profile] = await cloud.profiles(42);
+  assert.equal(profile.profileId, '9999999999999999999999999');
+  assert.equal(profile.minutes, 10080);
+  assert.equal(profile.quotaMB, 0);
+  assert.equal(charged(), 5);
+  assert.equal(calls[0].url.pathname, '/service/api/oauth20/client/access_token');
+  assert.deepEqual(JSON.parse(calls[0].options.body), { appid: 'test', secret: 'test-only' });
+  assert.equal(calls[1].url.searchParams.get('depth'), 'BUILDING');
+  assert.equal(calls[2].url.searchParams.get('access_token'), 'token-a');
+  assert.equal(calls[4].url.searchParams.get('access_token'), 'token-b');
+  assert.equal(calls[4].url.pathname, '/service/api/open/auth/profile/list/42');
+  for (const { url, options } of calls) {
+    assert.equal(url.origin, 'https://cloud-eu.ruijienetworks.com');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.method, url.pathname.endsWith('/access_token') ? 'POST' : 'GET');
+    assert.ok(!url.href.includes('test-only'));
+  }
+});
+const page = (list, count = 4) => ({ code: 0, voucherData: { code: 0, count, list } });
+test('paginated status summaries exclude codes, personal data and ambiguous profile names', async () => {
+  const { cloud, calls } = setup(
+    auth,
+    page([
+      { uuid: 'a', voucherCode: 'PRIVATE', nameRef: 'PRIVATE', status: '1', profileId: 'a' },
+      { uuid: 'b', codeNo: 'PRIVATE', status: 2, packageName: 'Day' },
+    ]),
+    page([
+      { uuid: 'c', status: '3', packageName: 'Week' },
+      { uuid: 'd', status: 'new' },
+    ]),
+  );
+  const result = await cloud.inventory(42, [
+    { profileId: 'a', name: 'Day' },
+    { profileId: 'b', name: 'Day' },
+    { profileId: 'c', name: 'Week' },
+  ]);
+  assert.equal(result.total, 4);
+  assert.deepEqual(
+    [result.unused, result.inUse, result.expired, result.unknown, result.unmatched],
+    [1, 1, 1, 1, 2],
+  );
+  assert.equal(result.byProfile[0].unused, 1);
+  assert.equal(result.byProfile[2].expired, 1);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE|voucherCode|codeNo|nameRef|uuid/);
+  assert.equal(calls[2].url.searchParams.get('start'), '2');
+  assert.equal(calls[2].url.searchParams.get('pageSize'), '200');
+});
+test('incomplete or duplicate inventory fails closed, network errors are redacted', async () => {
+  for (const bad of [
+    page([]),
+    page([{ uuid: 'a' }, { uuid: 'a' }]),
+    { code: 0, voucherData: { code: 1, msg: 'PRIVATE' } },
+    new Error('PRIVATE'),
+  ]) {
+    const { cloud } = setup(auth, bad);
+    await assert.rejects(cloud.inventory(42, []), (e) => !e.message.includes('PRIVATE'));
+  }
+  const { cloud, calls } = setup(auth, { code: 4 }, auth, { code: 4 });
+  await assert.rejects(cloud.projects(), /code 4/);
+  await assert.rejects(cloud.profiles('../secret'), /Invalid/);
+  assert.equal(calls.length, 4);
+});
+test('concurrent reads share one login', async () => {
+  const { cloud, calls } = setup(auth, tree, tree);
+  await Promise.all([cloud.projects(), cloud.projects()]);
+  assert.equal(calls.filter((c) => c.options.method === 'POST').length, 1);
+});

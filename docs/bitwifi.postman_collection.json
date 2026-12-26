@@ -226,6 +226,19 @@
       }
     },
     {
+      "name": "Read latest Ruijie profile and inventory snapshot",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/ruijie"
+      }
+    },
+    {
       "name": "Admin - orders",
       "request": {
         "method": "GET",
