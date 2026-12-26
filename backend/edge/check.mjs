@@ -209,6 +209,7 @@ try {
     '0005_payment_retries',
     '0006_voucher_recovery',
     '0007_recovery_links',
+    '0008_recovery_quota_resets',
   ]
     .map((n) => readFileSync('edge/migrations/' + n + '.sql', 'utf8'))
     .join('\n');
@@ -472,13 +473,47 @@ try {
   assert.equal(fallback.order_id, a.id);
   assert.equal(messages.length, 5);
   assert.equal((await anotherCopy()).id, fallback.id);
+  // A reset releases only the selected receipts. Future recoveries count normally.
+  await db
+    .prepare(
+      `INSERT INTO recovery_quota_resets(notification_id,reset_at)
+    SELECT n.id,? FROM notifications n JOIN orders o ON o.id=n.order_id
+    WHERE o.phone_hash=? AND n.kind='RECOVERY' AND n.state='SUBMITTED'`,
+    )
+    .bind(Date.now(), phoneHash(env, order.customerPhone))
+    .run();
+  assert.equal((await db.prepare('SELECT count(*) n FROM recovery_quota_resets').first()).n, 3);
+  const afterReset = await anotherCopy(order.customerPhone, '192.0.2.16');
+  assert.equal(afterReset.state, 'SUBMITTED');
+  assert.ok(afterReset.id > fallback.id);
+  assert.equal(messages.length, 6);
+  assert.equal(
+    (
+      await db
+        .prepare(
+          `SELECT count(*) n FROM notifications n
+    WHERE kind='RECOVERY' AND state='SUBMITTED' AND reference IS NOT NULL AND NOT EXISTS
+    (SELECT 1 FROM recovery_quota_resets r WHERE r.notification_id=n.id)`,
+        )
+        .first()
+    ).n,
+    1,
+  );
+  assert.equal(
+    (
+      await db
+        .prepare("SELECT count(*) n FROM notifications WHERE kind='RECOVERY' AND state='SUBMITTED'")
+        .first()
+    ).n,
+    4,
+  );
   await db
     .prepare("UPDATE notifications SET created_at=created_at-86400000 WHERE kind='RECOVERY'")
     .run();
   await db.prepare('UPDATE orders SET recovery_expiry=1 WHERE id=?').bind(a.id).run();
   const none = await anotherCopy();
   assert.equal(none.state, 'SKIPPED');
-  assert.equal(messages.length, 5);
+  assert.equal(messages.length, 6);
   assert.deepEqual([charges, issued], before);
   scenario = 'success';
   await view('bad', 410);
@@ -508,7 +543,7 @@ try {
   const recovered = await anotherCopy(originalPhone, '192.0.2.15');
   assert.equal(recovered.order_id, pilot.id);
   assert.equal(recovered.state, 'SUBMITTED');
-  assert.equal(messages.length, 6);
+  assert.equal(messages.length, 7);
   assert.equal(messages.at(-1).destination, '263782345678');
   assert.ok(messages.at(-1).messageText.includes(pilot.code));
   const keyFromSms = viewKey(messages.at(-1));

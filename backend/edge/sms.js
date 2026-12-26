@@ -38,7 +38,8 @@ export async function recoverVoucher(req, e, ctx) {
     AND NOT EXISTS (SELECT 1 FROM notifications n JOIN orders p ON p.id=n.order_id
       WHERE p.phone_hash=? AND n.kind='RECOVERY' AND n.created_at>?)
     AND (SELECT count(*) FROM notifications n JOIN orders p ON p.id=n.order_id
-      WHERE p.phone_hash=? AND n.kind='RECOVERY' AND n.created_at>?)<3
+      WHERE p.phone_hash=? AND n.kind='RECOVERY' AND n.created_at>?
+      AND NOT EXISTS (SELECT 1 FROM recovery_quota_resets r WHERE r.notification_id=n.id))<3
     RETURNING id,order_id`,
     now,
     hash,
