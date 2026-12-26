@@ -16,6 +16,36 @@ async function player() {
   return (await import('lottie-web/build/player/lottie_light.js')).default
 }
 
+export function playSmsConfirmation(badge) {
+  const motion = matchMedia('(prefers-reduced-motion: reduce)')
+  if (motion.matches) return
+  const container = document.createElement('div')
+  container.className = 'sms-animation'
+  badge.append(container)
+  let animation
+  function stop() {
+    motion.removeEventListener('change', stop)
+    animation?.destroy()
+    animation = null
+    container.remove()
+    badge.classList.remove('playing')
+  }
+  motion.addEventListener('change', stop)
+  Promise.all([player(), loadAsset('email-sent')]).then(([lottie, animationData]) => {
+    if (!container.isConnected) return
+    animation = lottie.loadAnimation({
+      container, animationData, renderer: 'svg', autoplay: false, loop: false,
+    })
+    animation.addEventListener('data_failed', stop)
+    animation.setSpeed(1.6)
+    badge.classList.add('playing')
+    animation.play()
+  }).catch(() => {
+    if (container.isConnected) stop()
+  })
+  return stop
+}
+
 export function playWelcome(motion) {
   const splash = document.querySelector('.splash')
   if (motion.matches || scrollY > 0 || (location.hash && location.hash !== '#home')) {

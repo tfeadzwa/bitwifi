@@ -13,6 +13,10 @@ npm.cmd run dev
 
 Run `npm.cmd test` to build and run the Playwright checks with installed Chrome. Set `$env:BROWSER_CHANNEL = "msedge"` to use Edge instead. Tests check the eight public prices against the updated SQL package migration. The two-hour pass remains in the local database and is omitted from the public catalogue. Use `npm.cmd run preview` to serve a completed build.
 
+## Voucher recovery
+
+After an accepted SMS request, the dialog plays a local copy of [Email Sent by Gift chuks](https://lottiefiles.com/free-animation/email-sent-YcLADRq6sP) under the [Lottie Simple License](https://lottiefiles.com/page/license). Reduced motion and failed animation loads use a static checkmark.
+
 ## Welcome animation
 
 The short welcome uses a local Lottie copy of [Wave Animation by SM Rony](https://lottiefiles.com/free-animation/wave-animation-HPp5vFlFdG) with BIT-WiFi colours. It plays at double speed and begins fading after the first complete cycle. The animation and its modifications are distributed under the [Lottie Simple License](https://lottiefiles.com/page/license). It plays on a fresh home page load and skips on interaction, direct section links or reduced motion. The frontend receives no authenticated login event.

@@ -1,4 +1,5 @@
 import './checkout.css'
+import { playSmsConfirmation } from './motion.js'
 import {
   createElement,
   Smartphone,
@@ -68,7 +69,14 @@ export function setupCheckout(dialog, viewFragment = '') {
   }
   open.hidden = !token
 
+  let stopConfirmation
+  function clearConfirmation() {
+    stopConfirmation?.()
+    stopConfirmation = undefined
+    dialog.classList.remove('sms-confirmation')
+  }
   function screen(title, text, icon = Ticket, mode = '') {
+    clearConfirmation()
     clearInterval(clock)
     badge.className = 'checkout-badge ' + mode
     badge.replaceChildren(createElement(icon))
@@ -307,7 +315,7 @@ export function setupCheckout(dialog, viewFragment = '') {
         info.textContent =
           order.smsStatus === 'DISABLED'
             ? 'Return to View my order in this tab to check again.'
-            : 'We’ll text your code once it’s ready. If you were debited, contact us with the order below.'
+            : 'We’ll send your code by SMS once it’s ready. If you were debited, contact us with the order below.'
       } else {
         const tick = () => {
           info.textContent = 'Checking automatically · ' + elapsed() + 's elapsed'
@@ -516,6 +524,7 @@ export function setupCheckout(dialog, viewFragment = '') {
   dialog.addEventListener('close', () => {
     // A second SMS link can reopen the dialog before the previous close event fires.
     if (dialog.open) return
+    clearConfirmation()
     clearTimeout(timer)
     clearInterval(clock)
     checking = false
@@ -534,14 +543,15 @@ export function setupCheckout(dialog, viewFragment = '') {
     document.querySelector('#support').close()
     screen(
       'Recover my voucher',
-      'Enter the EcoCash number used to pay online. We’ll check your vouchers from the past 30 days and text the latest usable code to that number.',
+      'Enter the EcoCash number you paid with. We’ll send your latest valid voucher from the past 30 days by SMS.',
       MessageSquareText,
     )
     content.innerHTML =
       '<label for="recover-phone">EcoCash number</label><input type="tel" id="recover-phone" maxlength="20" placeholder="077 123 4567" autocomplete="tel"><p role="alert"></p>'
     const input = content.querySelector('input')
     const warning = content.querySelector('[role=alert]')
-    const send = button('Text my voucher', async () => {
+    const sendLabel = 'Send voucher by SMS'
+    const send = button(sendLabel, async () => {
       if (send.disabled) return
       const customerPhone = normalize(input.value)
       if (!valid(customerPhone)) {
@@ -571,26 +581,23 @@ export function setupCheckout(dialog, viewFragment = '') {
         if (!res.ok || !(await res.json()).data?.accepted) throw Error()
         if (current !== version || !dialog.open) return
         screen(
-          'Check your messages',
-          'If we find an eligible voucher for the number ending in ' +
+          'Request received!',
+          'If you have a valid voucher, we’ll send the code by SMS to the number ending in ' +
             customerPhone.slice(-4) +
-            ', we’ll text the code and a private link. Open the link within 10 minutes to view and download your voucher.',
-          MessageSquareText,
+            '.',
+          CircleCheck,
           'complete',
         )
-        const note = document.createElement('p')
-        note.textContent =
-          'No SMS? Expired payment prompts have no voucher. Expired or disabled codes are skipped. For help, contact us below.'
-        content.append(note)
-        button('Done', () => dialog.close())
-        support(null, true)
+        dialog.classList.add('sms-confirmation')
+        stopConfirmation = playSmsConfirmation(badge)
+        button('Done', () => dialog.close()).focus({ preventScroll: true })
       } catch {
         warning.textContent =
-          'We couldn’t confirm the SMS request. Check your messages or contact BIT-WiFi below.'
+          'We couldn’t confirm the SMS request. Check your SMS inbox or contact BIT-WiFi below.'
       } finally {
         send.disabled = false
         input.disabled = false
-        send.textContent = 'Text my voucher'
+        send.textContent = sendLabel
       }
     })
     input.onkeydown = (e) => {
