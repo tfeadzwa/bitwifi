@@ -131,7 +131,8 @@ export async function admin(req, e, path, url) {
         lowStock: stock ? stock.unused <= p.low_stock : null,
       };
     });
-    return ok(path === 'ruijie' ? { ...s, packages } : packages);
+    if (path === 'ruijie') return ok({ ...s, packages });
+    return ok(browser ? { packages, syncedAt: s.syncedAt } : packages);
   }
   const updating = path.startsWith('packages/') && method === 'PATCH';
   if (updating || (path === 'packages' && method === 'POST')) {

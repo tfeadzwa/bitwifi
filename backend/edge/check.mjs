@@ -199,6 +199,12 @@ try {
     assert.ok(cookie.includes(flag));
   const session = await mf.dispatchFetch(host + '/api/v1/admin/session', { headers: { cookie } });
   assert.equal((await session.json()).data.role, 'viewer');
+  const inventory = await mf.dispatchFetch(host + '/api/v1/admin/vouchers/inventory', {
+    headers: { cookie },
+  });
+  const stock = (await inventory.json()).data;
+  assert.ok(stock.syncedAt > 0 && stock.packages.some((p) => p.id === '30-minutes'));
+  assert.ok(Array.isArray(await call('admin/vouchers/inventory', viewer)));
   assert.equal(
     (await mf.dispatchFetch(host + '/api/v1/admin/orders', { headers: { cookie, origin } })).status,
     403,

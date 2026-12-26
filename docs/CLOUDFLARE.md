@@ -60,4 +60,8 @@ npm.cmd --prefix backend run cloud:build
 npm.cmd --prefix frontend test
 ```
 
-For an approved release, verify the account and backup first. Apply additive D1 migrations using the remote flag and the edge config, then deploy that same config. Preserve all secrets and verify readiness, private retrieval, reporting and purchase gating after deployment. A Worker rollback does not roll back D1. Leave financial history intact and reconcile any intervening provider actions.
+## Releases from GitHub
+
+Push reviewed changes to `tfeadzwa/bitwifi` on `main`. Pages builds the public website from `frontend`. Workers Builds runs separately from the repository root with previews disabled. Its build command is `npm --prefix backend ci --include=dev && npm --prefix backend run cloud:build`. The deploy command is `npm --prefix backend run cloud:deploy`. Keep runtime secrets in the Worker and out of source control and build logs.
+
+The deploy step applies pending remote migrations before deploying the Worker. Keep migrations additive and compatible with the previous release. Verify both deployments, readiness, private retrieval, reporting and purchase gating. A Worker rollback does not roll back D1. Leave financial history intact and reconcile any intervening provider actions.
