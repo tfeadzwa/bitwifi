@@ -7,9 +7,11 @@
   "workers_dev": false, "preview_urls": false,
   "observability": {"enabled": false},
   "routes": [
+    {"pattern":"admin.bitwifi.co.zw","custom_domain":true},
     {"pattern":"bitwifi.co.zw/api/v1/*","zone_name":"bitwifi.co.zw"},
     {"pattern":"bitwifi.co.zw/pilot/api/*","zone_name":"bitwifi.co.zw"}
   ],
+  "assets":{"directory":"../../frontend/admin/dist","binding":"DASHBOARD","run_worker_first":true},
   "vars": {"CHECKOUT_ENABLED":"false"},
   "ratelimits":[
     {"name":"LOGIN_LIMIT","namespace_id":"54301","simple":{"limit":5,"period":60}},

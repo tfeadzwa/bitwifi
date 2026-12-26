@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>BIT-WiFi · Admin</title>
+    <link rel="icon" href="../public/mark.svg" />
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body>
+    <main id="login" hidden>
+      <section class="art">
+        <div class="logo"><i data-lucide="wifi"></i>BIT-WiFi</div>
+        <div class="rings">
+          <div><i data-lucide="radio-tower"></i></div>
+        </div>
+        <div class="location">
+          <i data-lucide="map-pin"></i> Hillside Extension · Masvingo, Zimbabwe
+        </div>
+      </section>
+      <section class="entry">
+        <form id="signin">
+          <div class="logo"><i data-lucide="wifi"></i>BIT-WiFi</div>
+          <div class="loginicon"><i data-lucide="lock-keyhole"></i></div>
+          <h1>Admin sign in</h1>
+          <p>Access the BIT-WiFi management console.</p>
+          <label for="username">Username</label>
+          <div class="field">
+            <i data-lucide="user-round"></i
+            ><input
+              id="username"
+              name="username"
+              required
+              autocomplete="username"
+              autocapitalize="none"
+              placeholder="Enter username"
+            />
+          </div>
+          <label for="password">Password</label>
+          <div class="field">
+            <i data-lucide="lock-keyhole"></i
+            ><input
+              type="password"
+              name="password"
+              id="password"
+              required
+              autocomplete="current-password"
+              placeholder="Enter password"
+            /><button type="button" id="show" aria-label="Show password">
+              <i data-lucide="eye"></i>
+            </button>
+          </div>
+          <p role="alert"></p>
+          <button class="primary">
+            Sign in <i data-lucide="arrow-right"></i>
+          </button>
+          <a href="https://bitwifi.co.zw"
+            ><i data-lucide="arrow-left"></i> Back to BIT-WiFi</a
+          >
+        </form>
+      </section>
+    </main>
+    <div id="console" hidden>
+      <aside>
+        <div class="logo"><i data-lucide="wifi"></i>BIT-WiFi</div>
+        <nav></nav>
+        <div class="sidebottom">
+          <a href="https://bitwifi.co.zw" rel="noopener" target="_blank"
+            ><i data-lucide="external-link"></i> Public website</a
+          >
+          <button id="logout"><i data-lucide="log-out"></i>Sign out</button>
+        </div>
+      </aside>
+      <button id="shade" aria-label="Close menu"></button>
+      <div class="workspace">
+        <header>
+          <button id="menu" aria-label="Open menu">
+            <i data-lucide="menu"></i>
+          </button>
+          <span>Workspace</span><i data-lucide="chevron-right"></i
+          ><strong id="crumb"></strong>
+          <div class="grow"></div>
+          <button id="refresh" title="Refresh data" aria-label="Refresh data">
+            <i data-lucide="refresh-cw"></i>
+          </button>
+          <div id="identity"></div>
+        </header>
+        <main id="view"></main>
+      </div>
+    </div>
+    <dialog aria-labelledby="detail-title"></dialog>
+    <div id="notice" role="status" hidden></div>
+  </body>
+</html>

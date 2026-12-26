@@ -11,9 +11,8 @@ const welcome = playWelcome(reduceMotion)
 const celebrate = prepareCelebration(reduceMotion, welcome)
 setupChatbot(reduceMotion)
 
-// The two-hour package is retained in the local database only.
-// Prices are USD cents. No calls to the development checkout service.
-const plans = [
+// Local preview catalogue. The deployed site reads visible packages from D1.
+const previewPlans = [
   { time: '30 minutes', cents: 25, icon: 'timer' },
   { time: '1 hour', cents: 35, icon: 'clock-3' },
   { time: '1 day', cents: 50, icon: 'sun' },
@@ -24,6 +23,23 @@ const plans = [
   { time: '1 month', cents: 1000, icon: 'calendar-range' },
 ]
 
+async function catalog() {
+  if (!['bitwifi.co.zw', 'www.bitwifi.co.zw'].includes(location.hostname)) return previewPlans
+  try {
+    const res = await fetch('https://bitwifi.co.zw/api/v1/packages', { signal: AbortSignal.timeout(6000) })
+    if (!res.ok) throw Error()
+    const data = await res.json()
+    return data.packages.map(p => ({
+      time: p.name, cents: p.priceCents, minutes: p.durationMinutes,
+      icon: previewPlans.find(item => item.time === p.name)?.icon || 'timer'
+    }))
+  } catch {
+    document.querySelector('#plans .section-heading p:last-child').textContent =
+      'Prices are temporarily unavailable. Contact BIT-WiFi for a voucher.'
+    return []
+  }
+}
+const plans = await catalog()
 const price = cents => '$' + (cents / 100).toFixed(2)
 const plan = document.querySelector('#plan')
 const whatsapp = document.querySelector('#whatsapp').href
@@ -36,10 +52,11 @@ for (const { time, cents, icon } of plans) {
   card.dataset.reveal = ''
   card.innerHTML = `
     <button class="pass" aria-haspopup="dialog">
-      <span class="pass-name"><i data-lucide="${icon}"></i>${time}</span>
+      <span class="pass-name"><i data-lucide="${icon}"></i></span>
       <strong>${price(cents)}</strong>
       <i data-lucide="arrow-up-right"></i>
     </button>`
+  card.querySelector('.pass-name').append(time)
   card.querySelector('button').addEventListener('click', () => {
     plan.querySelector('h2').textContent = time + ' · ' + price(cents)
     plan.querySelector('#terms').textContent = 'Unlimited data for ' +

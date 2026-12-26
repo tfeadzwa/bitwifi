@@ -6,7 +6,7 @@ The [operator pilot](docs/PILOT.md) uses the BIT-WiFi site and a dedicated Cloud
 
 ## Ruijie Cloud automatic voucher generation
 
-The Vite frontend for bitwifi.co.zw lists eight standard plans after retirement of the five-day pass. Cloudflare deployment is separate. The two-hour package stays hidden in the public catalogue. The Ruijie-hosted captive portal and this public site have separate roles.
+The public site reads active, visible packages from D1. The five-day pass is retired and the two-hour package stays hidden. The [dashboard](https://admin.bitwifi.co.zw/) manages the catalogue and provides payment, voucher, customer and revenue views. The Ruijie-hosted captive portal remains separate.
 
 Ruijie Cloud access was approved. On 26 December 2026 the local backend successfully authenticated, discovered the project, read its user groups and synchronized voucher counts. The [operator guide](docs/RUIJIE.md) covers refreshing the snapshot and interpreting plan conflicts. The CLI stores no voucher credentials in the snapshot. Cloudflare handled the live pilot issuance.
 

@@ -46,7 +46,8 @@ For a manual upload, build locally and upload only the contents of `frontend/dis
 
 ## Before going live
 
-- Confirm the USD prices in `src/main.js`, voucher instructions and local support arrangements with the hotspot operator. Catalogue edits in the admin system do not automatically update this static page. Family Wi-Fi is quotation only.
+- Confirm USD prices and visibility in the [operator dashboard](https://admin.bitwifi.co.zw/). The live website reads the billing catalogue on load. Local previews use fixtures. Family Wi-Fi is quotation only.
+- The dashboard in `admin/` builds separately with `npm run build:admin` and ships with the Worker. See [Cloudflare operations](../docs/CLOUDFLARE.md).
 - Review the Pages preview on a physical phone and verify the success redirect above after setting up the custom domain.
 - Check sign-in, reconnect and expiry on the actual network. The connection badge checks whether the browser can retrieve this site's expected response on load and when its network state changes. It cannot identify a particular Wi-Fi network, verify a session, or measure remaining time. The Speed test link opens Cloudflare in a new tab.
 - Keep the local mock billing service private. Ordinary visitors use WhatsApp or phone. The [private checkout](../docs/PILOT.md) at `/pilot/` sends requests only to the same-origin Worker.

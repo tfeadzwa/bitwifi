@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { encryptPayload, decryptPayload } from '../src/services/pesepay.js';
 const { Miniflare, Response, convertV4MiniflareOptions } = createRequire(
-  process.env.WRANGLER_PACKAGE,
+  process.env.WRANGLER_PACKAGE || import.meta.url,
 )('miniflare');
 const secret = () => randomBytes(32).toString('hex');
 const origin = 'https://bitwifi.co.zw';
@@ -164,7 +164,9 @@ async function call(path, auth, data, status = 200, key, method) {
 }
 try {
   const db = await mf.getD1Database('DB', 'billing');
-  const schema = readFileSync('edge/migrations/0001_billing.sql', 'utf8');
+  const schema = ['0001_billing', '0002_support']
+    .map((n) => readFileSync('edge/migrations/' + n + '.sql', 'utf8'))
+    .join('\n');
   for (const chunk of schema.split(/;\r?\n(?=(?:\s*CREATE|\s*INSERT INTO wifi_packages|\s*$))/)) {
     if (chunk.trim()) await db.prepare(chunk.trim()).run();
   }
@@ -184,6 +186,43 @@ try {
   assert.equal((await call('payment-methods?packageId=30-minutes'))[0].enabled, true);
   assert.equal((await call('admin/pilot/import', admin, {})).imported, true);
   assert.equal((await call('admin/pilot/import', admin, {})).imported, false);
+  const host = 'https://admin.bitwifi.co.zw';
+  const loginResponse = await mf.dispatchFetch(host + '/api/v1/admin/auth/login', {
+    method: 'POST',
+    headers: { origin: host, 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'viewer', password: env.VIEWER_PASS }),
+  });
+  assert.equal(loginResponse.status, 200);
+  assert.equal((await loginResponse.json()).data.token, undefined);
+  const cookie = loginResponse.headers.get('set-cookie');
+  for (const flag of ['HttpOnly', 'Secure', 'SameSite=Strict', '__Host-bitwifi='])
+    assert.ok(cookie.includes(flag));
+  const session = await mf.dispatchFetch(host + '/api/v1/admin/session', { headers: { cookie } });
+  assert.equal((await session.json()).data.role, 'viewer');
+  assert.equal(
+    (await mf.dispatchFetch(host + '/api/v1/admin/orders', { headers: { cookie, origin } })).status,
+    403,
+  );
+  const pilotPath = 'admin/manage/order/' + pilot.id;
+  await call(pilotPath + '/code', viewer, {}, 403);
+  await call(pilotPath + '/note', viewer, { note: 'unauthorized', revision: 0 }, 403);
+  assert.equal((await call(pilotPath + '/code', admin, {})).code, 'ORIGINAL');
+  assert.equal((await call(pilotPath + '/check', admin, {})).status, 'SUCCESS');
+  await call(pilotPath + '/note', admin, { note: 'Verified', revision: 0 });
+  await call(pilotPath + '/note', admin, { note: 'Stale', revision: 0 }, 409);
+  assert.equal((await call(pilotPath, admin)).note, 'Verified');
+  assert.equal((await call(pilotPath, viewer)).note, '');
+  assert.equal((await call('admin/manage/overview?days=30', viewer)).stats.revenue, 25);
+  assert.equal((await call('admin/manage/vouchers', viewer)).rows.length, 1);
+  assert.equal((await call('admin/manage/payments?status=FAILED', viewer)).rows.length, 0);
+  await call(
+    'admin/packages/30-minutes',
+    admin,
+    { revision: 999, priceCents: 200 },
+    409,
+    null,
+    'PATCH',
+  );
   assert.equal((await call('/pilot/api/status', env.PILOT_ACCESS, {})).code, pilot.code);
   assert.equal((await call('admin/reports', viewer))[0].live_total_cents, 25);
   await call('admin/packages/30-minutes', admin, { lowStock: 6 }, 200, null, 'PATCH');
@@ -219,6 +258,11 @@ try {
     await call('orders/' + r.id + '/voucher', t, undefined, 409);
   }
   assert.equal(charges, 4);
+  const clients = await call('admin/manage/customers', admin);
+  assert.equal(clients.rows.length, 1);
+  const profile = await call('admin/manage/customer/' + clients.rows[0].id, admin);
+  assert.equal(profile.history.length, 4);
+  assert.equal(profile.order.phone_hash, undefined);
   assert.equal(issued, 2);
   for (const path of [
     'orders',

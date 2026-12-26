@@ -2,7 +2,7 @@
 
 The [public frontend](frontend/README.md) lives in `frontend/` and builds independently for Cloudflare Pages. It is the intended landing page after hotspot sign-in.
 
-The [live billing API](docs/CLOUDFLARE.md) runs on Cloudflare Workers and D1. The [private pilot](docs/PILOT.md) retrieves the issued voucher. New purchases remain closed.
+The [operator dashboard](https://admin.bitwifi.co.zw/) and [live billing API](docs/CLOUDFLARE.md) run on Cloudflare Workers and D1. The [private pilot](docs/PILOT.md) retrieves the issued voucher. New purchases remain closed.
 
 ## Local development backend
 

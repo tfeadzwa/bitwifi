@@ -8,6 +8,8 @@
     "node": ">=22"
   },
   "scripts": {
+    "cloud:build": "npm --prefix ../frontend ci && npm --prefix ../frontend run build:admin && npm run lint && npm run check && npm test && wrangler deploy --config edge/wrangler.jsonc --dry-run --outdir .local/edge-build && node edge/check.mjs",
+    "cloud:deploy": "wrangler d1 migrations apply bitwifi-billing --config edge/wrangler.jsonc --remote && wrangler deploy --config edge/wrangler.jsonc",
     "dev": "node --env-file-if-exists=.env --watch src/server.js",
     "start": "node --env-file-if-exists=.env src/server.js",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
@@ -38,6 +40,7 @@
     "@eslint/js": "^10.0.1",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
-    "prettier": "^3.10.3"
+    "prettier": "^3.10.3",
+    "wrangler": "4.177.0"
   }
 }

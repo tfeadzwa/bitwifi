@@ -11,7 +11,17 @@ import {
   digest,
   body,
   ok,
+  json,
 } from './shared.js';
+import { management } from './management.js';
+export const adminOrigin = 'https://admin.bitwifi.co.zw';
+const cookie = (value, seconds) =>
+  '__Host-bitwifi=' + value + '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' + seconds;
+function browserSession(data, key = '') {
+  const response = json({ success: true, data });
+  response.headers.set('Set-Cookie', cookie(key, key ? 3600 : 0));
+  return response;
+}
 import { matchProfile } from '../src/services/ruijie-policy.js';
 import { ecocashLimits } from '../src/services/pesepay.js';
 import { migratePilot } from './legacy.js';
@@ -55,6 +65,7 @@ export async function refresh(e) {
 }
 export async function admin(req, e, path, url) {
   const method = req.method;
+  const browser = url.origin === adminOrigin;
   if (path === 'auth/login' && method === 'POST') {
     const { username, password } = await body(req);
     const expected =
@@ -68,9 +79,13 @@ export async function admin(req, e, path, url) {
       username,
       Date.now() + 3600000,
     );
-    return ok({ token: key, role: username });
+    return browser ? browserSession({ role: username }, key) : ok({ token: key, role: username });
   }
-  const hash = token(req);
+  const value = req.headers
+    .get('cookie')
+    ?.match(/(?:^|;\s*)__Host-bitwifi=([a-f0-9]{64})(?:;|$)/)?.[1];
+  if (browser && !value) fail(401, 'Login required.');
+  const hash = browser ? digest(value) : token(req);
   const actor = await first(
     e,
     'SELECT username FROM admin_sessions WHERE token_hash=? AND expires_at>?',
@@ -80,9 +95,12 @@ export async function admin(req, e, path, url) {
   if (!actor) fail(401, 'Login required.');
   if (path === 'auth/logout' && method === 'POST') {
     await run(e, 'DELETE FROM admin_sessions WHERE token_hash=?', hash);
-    return ok({ loggedOut: true });
+    return browser ? browserSession({ loggedOut: true }) : ok({ loggedOut: true });
   }
+  if (path === 'session' && method === 'GET')
+    return ok({ role: actor.username, checkout: e.CHECKOUT_ENABLED === 'true' });
   if (method !== 'GET' && actor.username !== 'admin') fail(403, 'Admin only.');
+  if (path.startsWith('manage/')) return management(req, e, path.slice(7), url, actor.username);
   if (method === 'GET' && Object.hasOwn(lists, path)) {
     const page = Number(url.searchParams.get('page') ?? 1);
     if (!Number.isInteger(page) || page < 1 || page > 100000) fail(400, 'Invalid page.');
@@ -122,6 +140,8 @@ export async function admin(req, e, path, url) {
     if (typeof id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(id)) fail(400, 'Invalid package ID.');
     const old = await first(e, 'SELECT * FROM wifi_packages WHERE id=?', id);
     if (updating ? !old : old) fail(409, 'Package conflict.');
+    if (updating && b.revision !== undefined && b.revision !== old.revision)
+      fail(409, 'Package changed. Refresh before saving.');
     const {
       name = old?.name,
       priceCents = old?.price_cents,

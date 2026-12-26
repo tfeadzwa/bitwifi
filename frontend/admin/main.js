@@ -1,0 +1,941 @@
+import "@fontsource-variable/dm-sans";
+import "./style.css";
+import {
+  createIcons,
+  Wifi,
+  RadioTower,
+  LockKeyhole,
+  MapPin,
+  UserRound,
+  Eye,
+  EyeOff,
+  ArrowLeft,
+  ArrowRight,
+  LayoutDashboard,
+  CreditCard,
+  Ticket,
+  Users,
+  Package,
+  ChartNoAxesCombined,
+  RefreshCw,
+  LogOut,
+  ExternalLink,
+  Menu,
+  ChevronRight,
+  ChevronLeft,
+  CircleDollarSign,
+  Plus,
+  Download,
+  Search,
+  X,
+  History,
+  Pencil,
+  Copy,
+  ShieldCheck,
+  ArrowUpRight,
+  Clock3,
+  Inbox,
+  ListFilter,
+  CalendarDays,
+} from "lucide";
+const icons = {
+  Wifi,
+  RadioTower,
+  LockKeyhole,
+  MapPin,
+  UserRound,
+  Eye,
+  EyeOff,
+  ArrowLeft,
+  ArrowRight,
+  LayoutDashboard,
+  CreditCard,
+  Ticket,
+  Users,
+  Package,
+  ChartNoAxesCombined,
+  RefreshCw,
+  LogOut,
+  ExternalLink,
+  Menu,
+  ChevronRight,
+  ChevronLeft,
+  CircleDollarSign,
+  Plus,
+  Download,
+  Search,
+  X,
+  History,
+  Pencil,
+  Copy,
+  ShieldCheck,
+  ArrowUpRight,
+  Clock3,
+  Inbox,
+  ListFilter,
+  CalendarDays,
+};
+const draw = () => createIcons({ icons, attrs: { "aria-hidden": "true" } });
+const $ = (s) => document.querySelector(s),
+  view = $("#view"),
+  dialog = $("dialog");
+const esc = (v) =>
+  String(v ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const icon = (i) => '<i data-lucide="' + i + '"></i>';
+const money = (n) => "$" + (Number(n) / 100).toFixed(2);
+const date = (n, time = true) =>
+  n
+    ? new Date(n).toLocaleString("en-GB", {
+        timeZone: "Africa/Harare",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        ...(time ? { hour: "2-digit", minute: "2-digit" } : {}),
+      })
+    : "Not recorded";
+const words = (s) =>
+  String(s)
+    .toLowerCase()
+    .replaceAll("_", " ")
+    .replace(/^./, (s) => s.toUpperCase());
+const tag = (s) =>
+  '<span class="tag ' +
+  (["PAID", "ISSUED", "MATCHED", "Visible", "Active"].includes(s)
+    ? "good"
+    : ["REVIEW", "REVIEW_REQUIRED", "FAILED", "CANCELLED"].includes(s)
+      ? "bad"
+      : "") +
+  '">' +
+  esc(words(s)) +
+  "</span>";
+const nav = {
+  overview: "layout-dashboard",
+  payments: "credit-card",
+  vouchers: "ticket",
+  customers: "users",
+  packages: "package",
+  revenue: "chart-no-axes-combined",
+  activity: "history",
+};
+let session,
+  current,
+  days = 30,
+  page = 1,
+  search = "",
+  status = "",
+  records = [],
+  report,
+  revision = 0,
+  timer,
+  packageList = [],
+  stock = [];
+const canEdit = () => session?.role === "admin";
+const action = (key, label, ic = "", cls = "") =>
+  '<button type="button" class="' +
+  cls +
+  '" data-act="' +
+  esc(key) +
+  '">' +
+  (ic ? icon(ic) : "") +
+  label +
+  "</button>";
+const empty = (msg) =>
+  '<div class="empty">' + icon("inbox") + esc(msg) + "</div>";
+function notify(msg) {
+  clearTimeout(timer);
+  $("#notice").textContent = msg;
+  $("#notice").hidden = false;
+  timer = setTimeout(() => ($("#notice").hidden = true), 4500);
+}
+function logout() {
+  session = null;
+  revision++;
+  dialog.close();
+  dialog.innerHTML = "";
+  view.innerHTML = "";
+  records = [];
+  report = null;
+  packageList = [];
+  stock = [];
+  $("#console").hidden = true;
+  $("#login").hidden = false;
+  $("#password").value = "";
+  $("#password").type = "password";
+  $("#show").innerHTML = icon("eye");
+  $("#show").setAttribute("aria-label", "Show password");
+  draw();
+}
+async function api(path, data, method = data ? "POST" : "GET") {
+  const r = await fetch("/api/v1/admin/" + path, {
+    method,
+    body: JSON.stringify(data),
+    headers: data ? { "Content-Type": "application/json" } : {},
+    redirect: "error",
+    cache: "no-store",
+  });
+  const obj = await r.json().catch(() => ({}));
+  if (!r.ok || !obj.success) {
+    if (r.status === 401 && session) logout();
+    throw Error(
+      r.status === 429
+        ? "Too many requests. Try again in a minute."
+        : obj.message || "Unable to load data.",
+    );
+  }
+  return obj.data;
+}
+function enter(info) {
+  session = info;
+  $("#login").hidden = true;
+  $("#console").hidden = false;
+  $("nav").innerHTML = Object.entries(nav)
+    .map(
+      ([key, ic]) => '<a href="#' + key + '">' + icon(ic) + words(key) + "</a>",
+    )
+    .join("");
+  $("#identity").innerHTML =
+    "<b>" +
+    info.role[0].toUpperCase() +
+    "</b><div>" +
+    words(info.role) +
+    "<small>BIT-WiFi</small></div>";
+  navigate();
+}
+$("#show").onclick = () => {
+  const input = $("#password"),
+    hide = input.type === "text";
+  input.type = hide ? "password" : "text";
+  $("#show").innerHTML = icon(hide ? "eye" : "eye-off");
+  $("#show").setAttribute(
+    "aria-label",
+    hide ? "Show password" : "Hide password",
+  );
+  draw();
+};
+$("#signin").onsubmit = async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget,
+    btn = form.querySelector(".primary");
+  btn.disabled = true;
+  form.querySelector("[role=alert]").textContent = "";
+  try {
+    await api("auth/login", Object.fromEntries(new FormData(form)));
+    form.reset();
+    enter(await api("session"));
+  } catch (err) {
+    form.querySelector("[role=alert]").textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+};
+$("#logout").onclick = async () => {
+  try {
+    await api("auth/logout", {});
+    logout();
+  } catch {
+    notify("Unable to sign out. Please retry.");
+  }
+};
+$("#menu").onclick = () => $("#console").classList.add("open");
+$("#shade").onclick = () => $("#console").classList.remove("open");
+$("#refresh").onclick = () => load();
+window.onhashchange = navigate;
+function navigate() {
+  if (!session) return;
+  $("#shade").click();
+  dialog.close();
+  current = Object.hasOwn(nav, location.hash.slice(1))
+    ? location.hash.slice(1)
+    : "overview";
+  page = 1;
+  status = "";
+  search = "";
+  $("#crumb").textContent = words(current);
+  document.title = words(current) + " · BIT-WiFi";
+  document
+    .querySelectorAll("nav a")
+    .forEach((a) => a.classList.toggle("selected", a.hash === "#" + current));
+  window.scrollTo(0, 0);
+  load();
+}
+function table(head, rows) {
+  return (
+    '<div class="scroll"><table><thead><tr>' +
+    head.map((h) => "<th>" + h + "</th>").join("") +
+    "</tr></thead><tbody>" +
+    rows
+      .map(
+        (cells) =>
+          "<tr>" + cells.map((c) => "<td>" + c + "</td>").join("") + "</tr>",
+      )
+      .join("") +
+    "</tbody></table></div>"
+  );
+}
+const customer = (r) =>
+  r.last_four
+    ? "•••• " + esc(r.last_four)
+    : r.source === "pilot"
+      ? "Pilot purchase"
+      : "Not recorded";
+const orderTable = (rows, mode = "payments") =>
+  rows.length
+    ? table(
+        [
+          "Order",
+          "Package",
+          "Customer",
+          mode === "payments" ? "Payment" : "Voucher",
+          "Amount",
+          "Date",
+          "",
+        ],
+        rows.map((r) => [
+          action("order:" + r.id, "#" + esc(r.id.slice(0, 8)), "", "link"),
+          esc(r.plan),
+          customer(r),
+          tag(mode === "payments" ? r.state : r.voucher_status),
+          "<strong>" + money(r.amount_cents) + "</strong>",
+          date(r.created_at),
+          action(
+            "order:" + r.id,
+            '<span class="sr">Open order</span>',
+            "chevron-right",
+            "plain",
+          ),
+        ]),
+      )
+    : empty("No orders found.");
+const title = (caption, controls = "") =>
+  '<div class="title"><div><h1>' +
+  words(current) +
+  "</h1><p>" +
+  caption +
+  '</p></div><div class="buttons">' +
+  controls +
+  "</div></div>";
+function plot() {
+  const totals = Array.from({ length: days }, (_, i) => {
+    const d = new Date(report.start + 86400000 * i + 7200000);
+    const n = report.series.find((r) => r.day === d.toISOString().slice(0, 10));
+    return {
+      label: d.toLocaleDateString("en-GB", {
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      }),
+      val: n?.cents || 0,
+    };
+  });
+  const max = Math.max(
+    4,
+    Math.ceil(Math.max(...totals.map((x) => x.val)) / 4) * 4,
+  );
+  const points = totals.map(({ val }, i) => [
+    55 + (i * 588) / (days - 1),
+    195 - (val / max) * 165,
+  ]);
+  const line = points.map(([x, y]) => x + "," + y).join(" ");
+  return (
+    '<svg class="chart" viewBox="0 0 670 235" role="img" aria-label="Paid revenue by order date"><defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3280ff" stop-opacity=".3"/><stop offset="1" stop-color="#3280ff" stop-opacity=".02"/></linearGradient></defs>' +
+    [0, 1, 2, 3, 4]
+      .map(
+        (i) =>
+          '<path stroke="#e5ecf4" stroke-dasharray="4 4" d="M55 ' +
+          (195 - i * 41.25) +
+          'h588"/><text x="0" y="' +
+          (199 - i * 41.25) +
+          '">' +
+          money((i * max) / 4) +
+          "</text>",
+      )
+      .join("") +
+    '<polygon fill="url(#fade)" points="55,195 ' +
+    line +
+    ' 643,195"/><polyline fill="none" stroke="#1967eb" stroke-linejoin="round" stroke-width="3" points="' +
+    line +
+    '"/>' +
+    points
+      .map(
+        ([x, y], i) =>
+          '<circle cx="' +
+          x +
+          '" cy="' +
+          y +
+          '" r="' +
+          (totals[i].val ? 4 : 0) +
+          '" fill="#1967eb"/><circle cx="' +
+          x +
+          '" cy="' +
+          y +
+          '" r="8" fill="transparent"><title>' +
+          totals[i].label +
+          " · " +
+          money(totals[i].val) +
+          "</title></circle>",
+      )
+      .join("") +
+    [0, 1, 2, 3, 4, 5, 6]
+      .map((i) => {
+        const j = Math.round((i * (days - 1)) / 6);
+        return (
+          '<text text-anchor="middle" x="' +
+          points[j][0] +
+          '" y="225">' +
+          totals[j].label +
+          "</text>"
+        );
+      })
+      .join("") +
+    "</svg>"
+  );
+}
+function overview() {
+  const s = report.stats;
+  return (
+    title(
+      "Hillside Extension · Masvingo, Zimbabwe",
+      '<label class="period">' +
+        icon("calendar-days") +
+        '<select id="days" aria-label="Reporting period">' +
+        [7, 30, 90, 365]
+          .map(
+            (d) =>
+              '<option value="' +
+              d +
+              '" ' +
+              (d === days ? "selected" : "") +
+              ">Last " +
+              d +
+              " days</option>",
+          )
+          .join("") +
+        "</select></label>" +
+        action("export", "Export", "download"),
+    ) +
+    '<div class="metrics">' +
+    [
+      ["Gross revenue", money(s.revenue), "circle-dollar-sign", "revenue"],
+      ["Paid orders", s.paid, "credit-card", "payments"],
+      ["Issued vouchers", s.issued, "ticket", "vouchers"],
+      ["Customers", s.customers, "users", "customers"],
+    ]
+      .map(
+        ([label, val, ic, key]) =>
+          '<a class="panel" href="#' +
+          key +
+          '"><div class="symbol">' +
+          icon(ic) +
+          "</div><div><p>" +
+          label +
+          "</p><b>" +
+          val +
+          "</b></div></a>",
+      )
+      .join("") +
+    "</div>" +
+    '<div class="grid"><section class="panel"><div class="heading"><h2>Revenue trend</h2><span>USD</span></div>' +
+    plot() +
+    '</section><section class="panel"><div class="heading"><h2>Package sales</h2><a href="#packages">' +
+    icon("arrow-up-right") +
+    '</a></div><div class="sales">' +
+    (report.plans.length
+      ? report.plans
+          .slice(0, 6)
+          .map(
+            (r) =>
+              "<div>" +
+              icon("package") +
+              "<strong>" +
+              esc(r.name) +
+              "</strong><span>" +
+              r.sales +
+              " sold</span><b>" +
+              money(r.cents) +
+              "</b></div>",
+          )
+          .join("")
+      : empty("No paid sales in this period.")) +
+    "</div></section></div>" +
+    '<section class="panel"><div class="heading"><h2>' +
+    (current === "overview" ? "Recent payments" : "Daily revenue") +
+    '</h2><a href="#payments">All payments ' +
+    icon("arrow-right") +
+    "</a></div>" +
+    (current === "overview"
+      ? orderTable(report.recent)
+      : table(
+          ["Order date · Harare", "Paid orders", "Gross revenue (USD)"],
+          report.series
+            .slice()
+            .reverse()
+            .map((r) => [r.day, r.sales, money(r.cents)]),
+        )) +
+    "</section>" +
+    '<p class="foot">By order date · Harare time · ' +
+    s.review +
+    " needing review · Customers count distinct recorded numbers.</p>"
+  );
+}
+function listing() {
+  const type = current === "customers",
+    voucher = current === "vouchers";
+  const options = type
+    ? []
+    : voucher
+      ? ["ISSUED", "WAITING", "SENDING", "QUEUED", "REVIEW", "CANCELLED"]
+      : [
+          "PAID",
+          "AWAITING_VERIFICATION",
+          "REVIEW_REQUIRED",
+          "FAILED",
+          "SUBMITTING",
+        ];
+  const filter = options.length
+    ? '<select id="filter" aria-label="Status"><option value="">All statuses</option>' +
+      options
+        .map(
+          (s) =>
+            "<option " +
+            (s === status ? "selected" : "") +
+            ' value="' +
+            s +
+            '">' +
+            words(s) +
+            "</option>",
+        )
+        .join("") +
+      "</select>"
+    : "";
+  return (
+    title(
+      type
+        ? "Numbers are masked. Pilot orders did not record a phone number."
+        : voucher
+          ? "Track issuance and check Ruijie stock."
+          : "Inspect settlements and payment history.",
+      (voucher && canEdit()
+        ? action("sync", "Sync Ruijie", "refresh-cw")
+        : "") + action("export", "Export page", "download"),
+    ) +
+    '<section class="panel"><form id="search"><label>' +
+    icon("search") +
+    '<input type="search" aria-label="Search" placeholder="' +
+    (type ? "Last four digits" : "Order, last four or package") +
+    '" value="' +
+    esc(search) +
+    '" maxlength="64"></label>' +
+    filter +
+    "<button>Search</button></form>" +
+    (type
+      ? records.length
+        ? table(
+            ["Mobile", "Orders", "Paid total", "Last order", ""],
+            records.map((r) => [
+              customer(r),
+              r.orders,
+              money(r.spend),
+              date(r.latest),
+              action("customer:" + r.id, "View", "chevron-right", "link"),
+            ]),
+          )
+        : empty("No recorded customer numbers found.")
+      : orderTable(records, current)) +
+    pager() +
+    "</section>" +
+    (voucher
+      ? '<section class="panel"><div class="heading"><h2>Ruijie inventory</h2><span>' +
+        date(stock.syncedAt) +
+        "</span></div>" +
+        table(
+          ["Package", "Profile", "Unused", "Stock"],
+          stock.packages.map((r) => [
+            esc(r.id),
+            tag(r.status),
+            r.unused ?? "—",
+            r.lowStock == null ? "—" : r.lowStock ? "Low" : "Available",
+          ]),
+        ) +
+        "</section>"
+      : "")
+  );
+}
+const pager = () =>
+  '<div class="pager">' +
+  (page > 1 ? action("prev", "Previous", "chevron-left") : "") +
+  "Page " +
+  page +
+  (records.more ? action("next", "Next", "chevron-right") : "") +
+  "</div>";
+function packages() {
+  return (
+    title(
+      "Control the public catalogue and Ruijie profile mapping.",
+      canEdit() ? action("new", "New package", "plus", "primary") : "",
+    ) +
+    '<section class="panel">' +
+    table(
+      ["Package", "Minutes", "Price", "Catalogue", "Ruijie profile", ""],
+      packageList.map((p) => [
+        esc(p.name),
+        p.duration_minutes,
+        money(p.price_cents),
+        tag(!p.active ? "Retired" : p.visible ? "Visible" : "Hidden"),
+        tag(stock.packages.find((x) => x.id === p.id)?.status || "Inactive"),
+        canEdit() ? action("edit:" + p.id, "Edit", "pencil", "link") : "",
+      ]),
+    ) +
+    "</section>"
+  );
+}
+async function load() {
+  const v = ++revision;
+  view.setAttribute("aria-busy", "true");
+  try {
+    let html;
+    if (["overview", "revenue"].includes(current)) {
+      const data = await api("manage/overview?days=" + days);
+      if (v !== revision) return;
+      report = data;
+      html = overview();
+    } else if (current === "packages") {
+      const [p, s] = await Promise.all([
+        api("packages"),
+        api("vouchers/inventory"),
+      ]);
+      if (v !== revision) return;
+      packageList = p;
+      stock = s;
+      html = packages();
+    } else if (current === "activity") {
+      const data = await api("audit?page=" + page);
+      if (v !== revision) return;
+      records = data;
+      records.more = data.length === 50;
+      html =
+        title("Administrative actions in Harare time.") +
+        '<section class="panel">' +
+        table(
+          ["Date", "User", "Action", "Record"],
+          data.map((r) => [
+            date(r.created_at),
+            esc(r.actor),
+            esc(words(r.action)),
+            esc(r.subject),
+          ]),
+        ) +
+        pager() +
+        "</section>";
+    } else {
+      const [data, s] = await Promise.all([
+        api(
+          "manage/" +
+            current +
+            "?" +
+            new URLSearchParams({ q: search, page, status }),
+        ),
+        current === "vouchers" ? api("vouchers/inventory") : null,
+      ]);
+      if (v !== revision) return;
+      records = data.rows;
+      records.more = data.more;
+      stock = s;
+      html = listing();
+    }
+    view.innerHTML = html;
+    draw();
+    if ($("#days"))
+      $("#days").onchange = (e) => {
+        days = Number(e.target.value);
+        load();
+      };
+    if ($("#search")) {
+      $("#search").onsubmit = (e) => {
+        e.preventDefault();
+        search = $("#search input").value.trim();
+        status = $("#filter")?.value || "";
+        page = 1;
+        load();
+      };
+      if ($("#filter"))
+        $("#filter").onchange = () => $("#search").requestSubmit();
+    }
+  } catch (err) {
+    if (v === revision)
+      view.innerHTML = empty(err.message) + action("retry", "Retry");
+  } finally {
+    if (v === revision) view.removeAttribute("aria-busy");
+  }
+}
+function modal(name, content) {
+  dialog.innerHTML =
+    '<div class="heading"><h2 id="detail-title">' +
+    esc(name) +
+    "</h2>" +
+    action("close", '<span class="sr">Close</span>', "x", "plain") +
+    '</div><div class="detail">' +
+    content +
+    '<p role="alert"></p></div>';
+  draw();
+  if (!dialog.open) dialog.showModal();
+}
+dialog.onclose = () => dialog.replaceChildren();
+const info = (entries) =>
+  "<dl>" +
+  entries
+    .map(([k, v]) => "<div><dt>" + k + "</dt><dd>" + esc(v) + "</dd></div>")
+    .join("") +
+  "</dl>";
+async function detail(kind, id) {
+  const data = await api("manage/" + kind + "/" + id),
+    o = data.order,
+    client = kind === "customer";
+  if (!session) return;
+  modal(
+    client ? "Customer " + customer(o) : "Payment details",
+    (client
+      ? "<h3>Recent orders</h3>" +
+        table(
+          ["Date", "Plan", "Amount", "Payment"],
+          data.history.map((r) => [
+            date(r.created_at),
+            esc(r.plan),
+            money(r.amount_cents),
+            tag(r.state),
+          ]),
+        )
+      : info([
+          ["Order", o.id],
+          ["Customer", customer(o)],
+          ["Plan", o.plan],
+          ["Amount", money(o.amount_cents) + " USD"],
+          ["Payment", words(o.state)],
+          ["Created", date(o.created_at)],
+          ["Verified", date(o.paid_at)],
+          ["Voucher", words(o.voucher_status)],
+          ["Review stage", o.review_stage || "—"],
+        ]) +
+        (canEdit()
+          ? '<div class="buttons">' +
+            action("check:" + id, "Check PesePay", "shield-check") +
+            (o.voucher_status === "ISSUED"
+              ? action("reveal:" + id, "Show voucher", "eye")
+              : "") +
+            '</div><p id="checked"></p><output id="code" hidden></output>'
+          : "") +
+        "<h3>Payment history</h3>" +
+        data.history
+          .map(
+            (h) =>
+              "<p>" + date(h.created_at) + " · " + esc(words(h.event)) + "</p>",
+          )
+          .join("")) +
+      (canEdit()
+        ? '<form id="note"><label>Private support note<textarea maxlength="500" rows="3" placeholder="No passwords, PINs or voucher codes">' +
+          esc(data.note) +
+          "</textarea></label><button>Save note</button></form>"
+        : ""),
+  );
+  if ($("#note"))
+    $("#note").onsubmit = submit(async () => {
+      await api("manage/" + kind + "/" + id + "/note", {
+        note: $("#note textarea").value,
+        revision: data.revision,
+      });
+      dialog.close();
+      notify("Note saved");
+    });
+}
+function submit(fn) {
+  return async (ev) => {
+    ev.preventDefault();
+    const b = ev.target.querySelector("button");
+    b.disabled = true;
+    try {
+      await fn();
+    } catch (err) {
+      error(err);
+    } finally {
+      b.disabled = false;
+    }
+  };
+}
+function edit(id) {
+  const p = packageList.find((r) => r.id === id) || {
+    active: 1,
+    visible: 0,
+    low_stock: 5,
+  };
+  const locked = ["2-hours", "5-days"].includes(id);
+  const field = (name, label, value, attr = "") =>
+    "<label>" +
+    label +
+    '<input name="' +
+    name +
+    '" value="' +
+    esc(value) +
+    '" ' +
+    attr +
+    "></label>";
+  modal(
+    id ? "Edit package" : "Create package",
+    '<form id="package">' +
+      (!id
+        ? field(
+            "id",
+            "Package ID",
+            null,
+            'required pattern="[a-z0-9\\-]{1,40}" placeholder="e.g. 4-days"',
+          )
+        : "") +
+      field("name", "Name", p.name, 'required maxlength="32"') +
+      '<div class="pair">' +
+      field(
+        "price",
+        "Price (USD)",
+        id ? (p.price_cents / 100).toFixed(2) : "",
+        'type="number" min="0.01" max="10000" step="0.01" required',
+      ) +
+      field(
+        "minutes",
+        "Duration (minutes)",
+        p.duration_minutes,
+        'type="number" min="1" required',
+      ) +
+      "</div>" +
+      field(
+        "threshold",
+        "Low stock threshold",
+        p.low_stock,
+        'type="number" min="0" required',
+      ) +
+      field(
+        "group",
+        "Ruijie profile ID (optional)",
+        p.reyee_group,
+        'placeholder="Match by duration" maxlength="100"',
+      ) +
+      '<label class="check"><input type="checkbox" name="active" ' +
+      (p.active ? "checked" : "") +
+      '> Active</label><label class="check"><input type="checkbox" name="visible" ' +
+      (locked ? "disabled" : p.visible ? "checked" : "") +
+      '> Show on public website</label><p>Active, visible plans appear on the live website after refresh. Existing orders keep their price and duration.</p><button class="primary">Save package</button></form>',
+  );
+  $("#package").onsubmit = submit(async () => {
+    const f = Object.fromEntries(new FormData($("#package")));
+    await api(
+      "packages" + (id ? "/" + id : ""),
+      {
+        id: f.id,
+        name: f.name.trim(),
+        durationMinutes: +f.minutes,
+        priceCents: Math.round(+f.price * 100),
+        lowStock: +f.threshold,
+        active: !!f.active,
+        visible: !!f.visible,
+        reyeeGroup: f.group.trim() || null,
+        revision: p.revision,
+      },
+      id ? "PATCH" : "POST",
+    );
+    dialog.close();
+    notify("Package saved");
+    await load();
+  });
+}
+function download() {
+  const rows = ["overview", "revenue"].includes(current)
+    ? report.series
+    : records;
+  if (!rows.length) return notify("No records to export");
+  const keys = Object.keys(rows[0]);
+  const lines = [keys, ...rows.map((row) => keys.map((k) => row[k]))]
+    .map((row) =>
+      row
+        .map(
+          (v) =>
+            '"' +
+            String(v ?? "")
+              .replace(/^[=+@-]/, "'$&")
+              .replaceAll('"', '""') +
+            '"',
+        )
+        .join(","),
+    )
+    .join("\r\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([lines], { type: "text/csv" }));
+  link.download = "bitwifi-" + current + ".csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+}
+function error(err) {
+  if (dialog.open)
+    dialog.querySelector("[role=alert]").textContent = err.message;
+  else notify(err.message);
+}
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-act]");
+  if (!b || b.disabled) return;
+  const [cmd, id] = b.dataset.act.split(":");
+  b.disabled = true;
+  try {
+    if (cmd === "close") dialog.close();
+    if (cmd === "export") download();
+    if (cmd === "edit" || cmd === "new") edit(id);
+    if (cmd === "order" || cmd === "customer") await detail(cmd, id);
+    if (cmd === "sync") {
+      await api("ruijie/sync", {});
+      notify("Ruijie inventory refreshed");
+      await load();
+    }
+    if (cmd === "reveal") {
+      const output = $("#code");
+      if (!output.hidden) {
+        output.hidden = true;
+        output.textContent = "";
+        b.textContent = "Show voucher";
+      } else {
+        const { code } = await api("manage/order/" + id + "/code", {});
+        output.textContent = code;
+        output.hidden = false;
+        b.textContent = "Hide voucher";
+      }
+    }
+    if (cmd === "check") {
+      const target = $("#checked");
+      const r = await api("manage/order/" + id + "/check", {});
+      target.textContent =
+        "PesePay · " +
+        words(r.status) +
+        " · " +
+        (r.currency || "") +
+        " " +
+        (r.amount ?? "");
+    }
+    if (cmd === "prev" || cmd === "next") {
+      page += cmd === "prev" ? -1 : 1;
+      await load();
+    }
+    if (cmd === "retry") await load();
+  } catch (err) {
+    error(err);
+  } finally {
+    b.disabled = false;
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("#shade").click();
+});
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+api("session")
+  .then(enter)
+  .catch(() => logout());

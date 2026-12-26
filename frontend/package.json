@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:admin": "vite build admin",
     "preview": "vite preview",
-    "test": "npm run build && playwright test"
+    "test": "npm run build && npm run build:admin && playwright test"
   },
   "devDependencies": {
     "@fontsource-variable/dm-sans": "^6.0.0",

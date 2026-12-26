@@ -32,7 +32,15 @@ Use username `admin` with `admin-password.txt` for package management and manual
 
 ## Payments
 
-New purchases are closed via `CHECKOUT_ENABLED=false`. The public site continues to offer WhatsApp and phone contact. The pilot allows retrieval only. The existing captive portal is unchanged. No live SMS sender or web admin dashboard has been deployed.
+New purchases are closed via `CHECKOUT_ENABLED=false`. The public site continues to offer WhatsApp and phone contact. The pilot allows retrieval only. The existing captive portal is unchanged. SMS is disabled.
+
+## Operator dashboard
+
+Sign in at [admin.bitwifi.co.zw](https://admin.bitwifi.co.zw/) using the corresponding operator password. The dashboard runs on the billing Worker with its own host-only, secure HttpOnly session cookie. Sign out on shared devices.
+
+- Both roles can review payments, issued vouchers, masked customer histories, package inventory, audit entries and revenue in Harare time. The original pilot has no linked customer.
+- Admins can check provider status, reveal an issued voucher, maintain encrypted support notes, refresh Ruijie inventory and edit packages. Revealing a code creates an audit entry. A payment check cannot charge, refund or issue a voucher.
+- Confirm the Ruijie profile before publishing a package. Active, visible packages appear when the live public site reloads. Historical orders keep their original amounts.
 
 The Worker order contract extends the [local example](API.md) with an integer `priceCents` from the displayed quote. Before a public launch, connect a customer confirmation screen and abuse protection, test provider callbacks and failure recovery under load, validate usage limits and monitor unresolved charges. A live purchase requires separate approval. Keep order tokens private and retain the same idempotency key on retries.
 
@@ -44,15 +52,12 @@ The Worker order contract extends the [local example](API.md) with an integer `p
 
 ## Testing and deployment
 
-Run from `backend` with Wrangler 4.177.0 available. Set `WRANGLER_PACKAGE` to the absolute path of that Wrangler installation's package.json with Miniflare 5 available alongside it. Use a local schema for development. The integration test uses a disposable local D1 instance, generated credentials and mocked outbound requests.
+Run from the repository root using Node 24. The backend lockfile includes Wrangler. The integration test uses a disposable local D1 instance, generated credentials and mocked outbound requests. The frontend suite requires Chrome.
 
 ```powershell
-npm.cmd run lint
-npm.cmd run check
-npm.cmd test
-wrangler d1 migrations apply bitwifi-billing --local --config edge/wrangler.jsonc
-wrangler deploy --dry-run --config edge/wrangler.jsonc --outdir .local/edge-build
-node edge/check.mjs
+npm.cmd --prefix backend ci --include=dev
+npm.cmd --prefix backend run cloud:build
+npm.cmd --prefix frontend test
 ```
 
 For an approved release, verify the account and backup first. Apply additive D1 migrations using the remote flag and the edge config, then deploy that same config. Preserve all secrets and verify readiness, private retrieval, reporting and purchase gating after deployment. A Worker rollback does not roll back D1. Leave financial history intact and reconcile any intervening provider actions.
