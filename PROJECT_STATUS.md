@@ -1,5 +1,9 @@
 # BIT-WiFi project status
 
+## Private website checkout
+
+The [operator pilot](docs/PILOT.md) uses the BIT-WiFi site and a dedicated Cloudflare Worker for one private, operator-confirmed EcoCash purchase. It supersedes the terminal workflow for this test. Cloudflare stores the pilot order separately from the local database. No public payment launch or captive portal change is included. Thirteen Chrome tests passed, including review and recovery on mobile. An offline Worker simulation with fake providers verified one payment and one voucher under concurrent requests. Real settlement and issuance remain for the operator.
+
 ## Ruijie Cloud automatic voucher generation
 
 The Vite frontend for bitwifi.co.zw lists eight standard plans after retirement of the five-day pass. Cloudflare deployment is separate. The two-hour package remains in PostgreSQL only. The Ruijie-hosted captive portal and this public site have separate roles.

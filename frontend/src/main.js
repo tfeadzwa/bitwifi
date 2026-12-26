@@ -28,6 +28,9 @@ const price = cents => '$' + (cents / 100).toFixed(2)
 const plan = document.querySelector('#plan')
 const whatsapp = document.querySelector('#whatsapp').href
 const family = document.querySelector('#passes .family')
+if (location.pathname === '/pilot/') {
+  import('./pilot.js').then(({ startPilot }) => startPilot(plan, plans))
+}
 for (const { time, cents, icon } of plans) {
   const card = document.createElement('article')
   card.dataset.reveal = ''

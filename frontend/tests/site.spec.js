@@ -18,6 +18,44 @@ const test = base.extend({
   },
 })
 
+test('mobile pilot requires review, submits once and recovers a voucher on refresh', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 750 })
+  const submissions = []
+  let paid = false
+  await page.route('**/pilot/api/*', async route => {
+    const req = route.request()
+    if (req.headers().authorization !== 'Bearer test-access') return route.fulfill({ status: 401 })
+    if (req.url().endsWith('/purchase')) submissions.push(req.postDataJSON())
+    const order = paid ? { state: 'ISSUED', code: 'TEST-CODE' } : submissions.length ?
+      { state: 'PENDING' } : { state: 'READY', plans: [{ id: '30-minutes', time: '30 minutes', cents: 25 }] }
+    return route.fulfill({ json: order })
+  })
+  await page.goto('/pilot/')
+  await page.locator('#access').fill('bad-code')
+  await page.getByText('View Wi-Fi plans').click()
+  await expect(page.getByText('Check your private access code.')).toBeVisible()
+  await page.locator('#access').fill('test-access')
+  await page.getByText('View Wi-Fi plans').click()
+  await page.locator('.pilot-options button').first().click()
+  await page.locator('#mobile').fill('0770000000')
+  await page.getByText('Review payment').click()
+  await expect(page.locator('.pilot [role=alert]')).toBeVisible()
+  await page.locator('#mobile').fill('+263 78 123 4567')
+  await page.getByText('Review payment').click()
+  expect(submissions).toEqual([])
+  await page.getByText('Pay USD $0.25').click()
+  await expect(page.getByText('Check your phone', { exact: true })).toBeVisible()
+  paid = true
+  await page.reload()
+  await expect(page.locator('.pilot output')).toHaveText('TEST-CODE')
+  await expect(page.locator('#request-plan')).toBeHidden()
+  expect(submissions).toEqual([{ phone: '0781234567', id: '30-minutes', cents: 25 }])
+  await page.getByLabel('Close plan').click()
+  await page.locator('button.pass').first().click()
+  await expect(page.locator('#request-plan')).toBeVisible()
+  await expect(page.locator('.pilot')).toBeHidden()
+})
+
 test('welcome, on-demand illustrations, and motion', async ({ page }) => {
   const images = []
   page.on('request', req => {

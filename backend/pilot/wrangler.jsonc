@@ -1,0 +1,12 @@
+{
+  "name": "bitwifi-private-pilot",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "routes": [{ "pattern": "bitwifi.co.zw/pilot/api/*", "zone_name": "bitwifi.co.zw" }],
+  "durable_objects": { "bindings": [{ "name": "CHECKOUT", "class_name": "PilotCheckout" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PilotCheckout"] }]
+}
