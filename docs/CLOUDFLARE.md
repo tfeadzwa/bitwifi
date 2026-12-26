@@ -9,7 +9,8 @@ Use **backend/edge/wrangler.jsonc** for production. The older pilot config is fo
 - D1 database `bitwifi-billing` holds the catalogue, verification and issuance state, payment events, encrypted voucher codes, SMS records, Ruijie profile and inventory snapshots, audit log and expiring admin sessions. The two-hour plan is hidden. The five-day plan is retired.
 - The existing pilot order was imported through an authenticated, idempotent admin operation. It independently checks PesePay and copies the original voucher. The original Durable Object is retained as a read-only recovery source. The initial import left the phone and issue time empty. The operator subsequently linked the paid pilot in D1 after verifying the Ruijie record against the order, voucher, profile and confirmed wallet. See PILOT_PHONE_LINKED in the audit log.
 - The Worker uses PesePay and Ruijie secrets, `PILOT_ACCESS`, `BILLING_KEY`, `ADMIN_PASS` and `VIEWER_PASS`. Keep the ignored operator files in `backend/.local` private. Back up `billing-key` to protected storage alongside the disaster recovery plan. Losing it would make encrypted vouchers and future phone records inaccessible. Replacing it requires a data migration. Rotate shared provider credentials before public launch.
-- Admin and viewer passwords are separate randomly generated credentials. Sessions expire after one hour. The API masks phone numbers and excludes code values from admin lists. Keep tokens out of URLs, screenshots and logs.
+- Open [Settings](https://admin.bitwifi.co.zw/#settings) to change the signed-in account's password. Each account starts with a separate randomly generated password. After the first change, its original Cloudflare password and local file no longer work. Save the new password in a password manager. D1 holds only a salted verifier generated with a server-side secret and PBKDF2. Keep the billing key backed up. Changing the password revokes all sessions for that account, including API sessions. Sessions otherwise expire after one hour.
+- The API masks phone numbers and excludes voucher codes from admin lists. Keep passwords and tokens out of URLs, screenshots and logs.
 
 ## Read the live report
 
@@ -17,7 +18,8 @@ Use PowerShell from `backend` on the operator PC. This example signs out even if
 
 ```powershell
 $root = 'https://bitwifi.co.zw/api/v1/admin'
-$login = @{username='viewer'; password=(Get-Content -Raw .local/viewer-password.txt).Trim()} | ConvertTo-Json
+$credential = Get-Credential -UserName viewer -Message 'Enter your BIT-WiFi viewer password'
+$login = @{username='viewer'; password=$credential.GetNetworkCredential().Password} | ConvertTo-Json
 $session = Invoke-RestMethod "$root/auth/login" -Method Post -ContentType application/json -Body $login
 $headers = @{Authorization="Bearer $($session.data.token)"}
 try {

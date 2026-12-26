@@ -462,6 +462,51 @@ dialog {
   gap: 18px;
   margin-bottom: 22px;
 }
+.security {
+  max-width: 560px;
+}
+.security form {
+  display: grid;
+  gap: 20px;
+  padding: 22px;
+}
+.security label {
+  display: block;
+  margin-bottom: 8px;
+}
+.security .field input {
+  flex: 1;
+  width: 100%;
+}
+.security .field button {
+  min-height: 44px;
+  min-width: 32px;
+}
+.security .hint {
+  margin-top: -14px;
+  font-size: 13px;
+}
+.security .signout-info,
+#changed {
+  display: flex;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #eef5ff;
+  color: #244e87;
+  font-size: 14px;
+}
+#changed {
+  margin-top: 16px;
+  background: #e3faef;
+  color: #076441;
+}
+.security [role="alert"]:empty {
+  display: none;
+}
+.security .primary {
+  min-height: 48px;
+}
 .metrics a {
   padding: 22px 19px;
   gap: 15px;

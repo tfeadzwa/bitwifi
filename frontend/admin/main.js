@@ -122,6 +122,7 @@ const nav = {
   packages: "package",
   revenue: "chart-no-axes-combined",
   activity: "history",
+  settings: "lock-keyhole",
 };
 let session,
   current,
@@ -191,6 +192,7 @@ async function api(path, data, method = data ? "POST" : "GET") {
   return obj.data;
 }
 function enter(info) {
+  $("#changed").hidden = true;
   session = info;
   $("#login").hidden = true;
   $("#console").hidden = false;
@@ -594,12 +596,87 @@ function packages() {
     "</section>"
   );
 }
+function settings() {
+  const field = (id, label, mode) => `
+    <div><label for="${id}">${label}</label>
+    <div class="field"><input type="password" required id="${id}" name="${id}" autocomplete="${mode}" maxlength="256" />
+    <button type="button" data-visibility="${id}" aria-label="Show ${label.toLowerCase()}">${icon("eye")}</button></div></div>`;
+  return (
+    title("Manage how you sign in to BIT-WiFi.") +
+    `
+    <section class="panel security">
+      <div class="heading"><h2>Change password</h2>${tag(session.role)}</div>
+      <form id="change-password">
+        <input type="text" name="username" hidden autocomplete="username" value="${esc(session.role)}">
+        ${field("currentPassword", "Current password", "current-password")}
+        ${field("newPassword", "New password", "new-password")}
+        <p class="hint">Use 15 to 256 characters. Try a passphrase made of unrelated words.</p>
+        ${field("confirmPassword", "Confirm new password", "new-password")}
+        <p class="signout-info">${icon("shield-check")} Changing your password signs you out on all devices. Sign in again with your new password.</p>
+        <p role="alert"></p>
+        <button class="primary">${icon("lock-keyhole")} Change password</button>
+      </form>
+    </section>`
+  );
+}
+function bindPasswordForm() {
+  const form = $("#change-password");
+  form.querySelectorAll("[data-visibility]").forEach((toggle) => {
+    toggle.onclick = () => {
+      const input = form.elements[toggle.dataset.visibility];
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      toggle.setAttribute(
+        "aria-label",
+        (show ? "Hide " : "Show ") + input.labels[0].textContent.toLowerCase(),
+      );
+      toggle.innerHTML = icon(show ? "eye-off" : "eye");
+      draw();
+    };
+  });
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = form.querySelector(".primary");
+    if (btn.disabled) return;
+    const alert = form.querySelector("[role=alert]");
+    const { username, currentPassword, newPassword, confirmPassword } =
+      Object.fromEntries(new FormData(form));
+    alert.textContent = "";
+    if ([...newPassword.trim()].length < 15) {
+      alert.textContent = "Use at least 15 characters for your new password.";
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      alert.textContent = "The new passwords do not match.";
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = "Saving…";
+    try {
+      await api("auth/password", { currentPassword, newPassword });
+      form.reset();
+      history.replaceState(null, "", location.pathname);
+      logout();
+      $("#username").value = username;
+      $("#signin [role=alert]").textContent = "";
+      $("#changed").hidden = false;
+      $("#password").focus();
+    } catch (err) {
+      alert.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Change password";
+    }
+  };
+}
 async function load() {
   const v = ++revision;
   view.setAttribute("aria-busy", "true");
   try {
     let html;
-    if (["overview", "revenue"].includes(current)) {
+    if (current === "settings") {
+      html = settings();
+    } else if (["overview", "revenue"].includes(current)) {
       const data = await api("manage/overview?days=" + days);
       if (v !== revision) return;
       report = data;
@@ -649,6 +726,7 @@ async function load() {
       html = listing();
     }
     view.innerHTML = html;
+    if ($("#change-password")) bindPasswordForm();
     draw();
     if ($("#days"))
       $("#days").onchange = (e) => {
@@ -722,12 +800,17 @@ async function detail(kind, id) {
           ["Voucher SMS", words(o.sms?.state || "NONE")],
           ["InboxIQ status", words(o.sms?.provider_status || "NONE")],
           ["SMS reference", o.sms?.reference || "—"],
-          ...(o.recovery ? [
-            ["Latest recovery SMS", words(o.recovery.state)],
-            ["Voucher check", words(o.recovery.recovery_source || "NONE")],
-            ["Recovery status", words(o.recovery.provider_status || "NONE")],
-            ["Recovery reference", o.recovery.reference || "—"],
-          ] : []),
+          ...(o.recovery
+            ? [
+                ["Latest recovery SMS", words(o.recovery.state)],
+                ["Voucher check", words(o.recovery.recovery_source || "NONE")],
+                [
+                  "Recovery status",
+                  words(o.recovery.provider_status || "NONE"),
+                ],
+                ["Recovery reference", o.recovery.reference || "—"],
+              ]
+            : []),
           ["Review stage", o.review_stage || "—"],
         ]) +
         (canEdit()

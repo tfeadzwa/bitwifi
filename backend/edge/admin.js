@@ -7,13 +7,13 @@ import {
   cloud,
   fail,
   token,
-  same,
   digest,
   body,
   ok,
   json,
 } from './shared.js';
 import { management } from './management.js';
+import { authenticate, changePassword } from './passwords.js';
 export const adminOrigin = 'https://admin.bitwifi.co.zw';
 const cookie = (value, seconds) =>
   '__Host-bitwifi=' + value + '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' + seconds;
@@ -68,17 +68,18 @@ export async function admin(req, e, path, url) {
   const browser = url.origin === adminOrigin;
   if (path === 'auth/login' && method === 'POST') {
     const { username, password } = await body(req);
-    const expected =
-      username === 'admin' ? e.ADMIN_PASS : username === 'viewer' ? e.VIEWER_PASS : null;
-    if (!expected || expected.length < 32 || !same(password, expected)) fail(401, 'Login failed.');
+    const account = await authenticate(e, username, password);
+    if (!account) fail(401, 'Login failed.');
     const key = randomBytes(32).toString('hex');
-    await run(
+    const saved = await run(
       e,
-      'INSERT INTO admin_sessions VALUES(?,?,?)',
+      'INSERT INTO admin_sessions SELECT ?,username,? FROM account_passwords WHERE username=? AND revision=?',
       digest(key),
-      username,
       Date.now() + 3600000,
+      username,
+      account.revision,
     );
+    if (!saved.meta.changes) fail(401, 'Login failed.');
     return browser ? browserSession({ role: username }, key) : ok({ token: key, role: username });
   }
   const value = req.headers
@@ -93,6 +94,10 @@ export async function admin(req, e, path, url) {
     Date.now(),
   );
   if (!actor) fail(401, 'Login required.');
+  if (path === 'auth/password' && method === 'POST') {
+    await changePassword(req, e, actor.username, hash);
+    return browser ? browserSession({ changed: true }) : ok({ changed: true });
+  }
   if (path === 'auth/logout' && method === 'POST') {
     await run(e, 'DELETE FROM admin_sessions WHERE token_hash=?', hash);
     return browser ? browserSession({ loggedOut: true }) : ok({ loggedOut: true });

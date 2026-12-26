@@ -69,7 +69,9 @@ const mf = new Miniflare(
         ratelimits: Object.fromEntries(
           config.ratelimits.map(({ name, ...r }) => [
             name,
-            name === 'ORDER_LIMIT' ? { ...r, simple: { ...r.simple, limit: 50 } } : r,
+            ['ORDER_LIMIT', 'LOGIN_LIMIT'].includes(name)
+              ? { ...r, simple: { ...r.simple, limit: 50 } }
+              : r,
           ]),
         ),
         d1Databases: ['DB'],
@@ -220,11 +222,12 @@ try {
     '0007_recovery_links',
     '0008_recovery_quota_resets',
     '0009_recovery_requests',
+    '0010_account_passwords',
   ]
     .map((n) => readFileSync('edge/migrations/' + n + '.sql', 'utf8'))
     .join('\n');
   for (const chunk of schema.split(
-    /;\r?\n(?=(?:\s*ALTER|\s*CREATE|\s*INSERT INTO wifi_packages|\s*$))/,
+    /;\r?\n(?=(?:\s*ALTER|\s*CREATE|\s*INSERT INTO (?:wifi_packages|account_passwords)|\s*$))/,
   )) {
     if (chunk.trim()) await db.prepare(chunk.trim()).run();
   }
@@ -720,7 +723,26 @@ try {
     'packages',
   ])
     await call('admin/' + path, admin);
-  await call('admin/auth/logout', admin, {});
+  const secondSession = await login('admin');
+  const change = 'admin/auth/password';
+  const update = { currentPassword: env.ADMIN_PASS, newPassword: secret() };
+  await call(change, null, update, 401);
+  await call(change, viewer, update, 403);
+  await call(change, admin, { ...update, newPassword: 'short' }, 400);
+  await call(change, admin, { ...update, newPassword: env.ADMIN_PASS }, 400);
+  assert.ok((await call(change, admin, update)).changed);
+  await call('admin/session', secondSession, undefined, 401);
+  await call('admin/session', viewer);
+  await call('admin/auth/login', null, { username: 'admin', password: env.ADMIN_PASS }, 401);
+  const fresh = (
+    await call('admin/auth/login', null, { username: 'admin', password: update.newPassword })
+  ).token;
+  assert.equal((await call('admin/session', fresh)).role, 'admin');
+  await call(change, fresh, update, 403);
+  const audit = await call('admin/audit', fresh);
+  assert.equal(audit.filter((r) => r.action === 'CHANGE_PASSWORD').length, 1);
+  assert.ok(!JSON.stringify(audit).includes(update.newPassword));
+  await call('admin/auth/logout', fresh, {});
   await call('admin/reports', admin, undefined, 401);
   console.log('Worker + D1 checks passed with simulated providers.');
 } finally {

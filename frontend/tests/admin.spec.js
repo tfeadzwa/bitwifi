@@ -90,6 +90,7 @@ test("dashboard sign-in, orders, notes, packages, reports and mobile navigation"
       "payments",
       "revenue",
       "activity",
+      "settings",
     ]) {
       await page.locator("#menu").click();
       await page.locator('nav a[href="#' + section + '"]').click();
@@ -100,8 +101,16 @@ test("dashboard sign-in, orders, notes, packages, reports and mobile navigation"
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(375);
     }
-    await page.locator("#menu").click();
-    await page.locator("#logout").click();
+    await page.locator("#currentPassword").fill("sample");
+    await page.locator("#newPassword").fill("a sample passphrase");
+    await page.locator("#confirmPassword").fill("does not match");
+    await page.locator("#change-password .primary").click();
+    await expect(page.locator("#change-password [role=alert]")).toContainText(
+      "do not match",
+    );
+    await page.locator("#confirmPassword").fill("a sample passphrase");
+    await page.locator("#change-password .primary").click();
+    await expect(page.locator("#changed")).toBeVisible();
     await expect(page.locator("#signin")).toBeVisible();
     expect(errors).toEqual([]);
   } finally {

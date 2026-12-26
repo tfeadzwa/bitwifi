@@ -58,7 +58,10 @@ async function route(req, e, ctx) {
   if (!dashboard && !www && req.headers.has('origin') && req.headers.get('origin') !== origin)
     fail(403, 'Origin denied.');
   if (path.startsWith('admin/')) {
-    if (path === 'admin/auth/login' && !(await e.LOGIN_LIMIT.limit({ key })).success)
+    if (
+      ['admin/auth/login', 'admin/auth/password'].includes(path) &&
+      !(await e.LOGIN_LIMIT.limit({ key: key + ':' + path })).success
+    )
       fail(429, 'Try later.');
     return admin(req, e, path.slice(6), url);
   }
