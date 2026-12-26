@@ -29,6 +29,8 @@ export const summary = (o) => ({
   amountCents: o.amount_cents,
   currency: o.currency,
   state: o.state,
+  createdAt: o.created_at,
+  failure: o.state === 'FAILED' ? o.provider_status : null,
   voucherStatus: o.voucher_status,
   smsStatus: o.sms_state || (o.sms_requested ? 'WAITING' : 'DISABLED'),
 });
@@ -174,10 +176,12 @@ export async function processDue(e, id) {
         id,
         o.checks,
       );
-    if (state === 'AWAITING_VERIFICATION' || result?.transactionStatus === 'TIME_OUT') {
-      if (now - o.created_at < 86400000)
-        await save('due=?', Date.now() + Math.min(300000, o.checks * 5000));
-      else await save("state='REVIEW_REQUIRED',due=NULL,review_stage='timeout'");
+    if (state === 'AWAITING_VERIFICATION') {
+      const age = now - o.created_at;
+      if (age < 86400000) {
+        const delay = age < 120000 ? 3000 : age < 900000 ? 12000 : 60000;
+        await save('due=?', Date.now() + delay);
+      } else await save("state='REVIEW_REQUIRED',due=NULL,review_stage='timeout'");
       return;
     }
     if (state === 'FAILED') {
@@ -280,12 +284,30 @@ export async function retrieve(req, e, ctx, id, action) {
   );
   if (!o) fail(404, 'Order unavailable.');
   if (!action || action === 'status') {
-    if (o.due && o.due <= Date.now()) ctx.waitUntil(processDue(e, id));
+    // "current" is a token lookup alias. Only the resolved order UUID can claim work.
+    if (
+      o.due &&
+      o.due <= Date.now() &&
+      o.state !== 'SUBMITTING' &&
+      o.voucher_status !== 'SENDING'
+    ) {
+      const work = processDue(e, o.id);
+      ctx.waitUntil(work);
+      // Return fast provider outcomes immediately. Issuance and SMS can finish after the response.
+      await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 1800))]);
+      const fresh = await first(
+        e,
+        `SELECT o.*,n.state AS sms_state FROM orders o
+        LEFT JOIN notifications n ON n.order_id=o.id AND n.kind='PURCHASE' WHERE o.id=?`,
+        o.id,
+      );
+      return ok(summary(fresh));
+    }
     return ok(summary(o));
   }
   if (o.state !== 'PAID' || o.voucher_status !== 'ISSUED') fail(409, 'Voucher unavailable.');
   if (action === 'voucher/resend') fail(409, 'Contact support to check your original SMS.');
-  const code = unseal(e, o.voucher_cipher, 'voucher:' + id);
+  const code = unseal(e, o.voucher_cipher, 'voucher:' + o.id);
   return action === 'voucher'
     ? ok({ code })
     : new Response('BIT-WiFi voucher - ' + code + '\n', {

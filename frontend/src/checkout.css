@@ -13,3 +13,56 @@
 .checkout small { color: var(--muted) }
 .checkout [role=alert] { color: #a12535 }
 .pass .instant { font-size: .78rem; color: #0757ad; font-weight: 700; grid-column: 1/-1; margin-top: -.6rem }
+.retrieve-code {
+  display: inline-flex; align-items: center; gap: .5rem; margin-top: .85rem; min-height: 44px;
+  border-radius: 100px; padding: 0 1rem; background: #e2f1ff; color: #0049a6; font-size: .98rem; font-weight: 700;
+}
+.retrieve-code:hover { background: #cde9ff }
+.resume-order { margin-inline: auto }
+#plan.buying > svg, .checkout-badge { display: none }
+#plan.buying .checkout-badge {
+  position: relative; display: grid; place-items: center; border-radius: 50%; width: 52px; height: 52px;
+  color: #015985; background: #dff8ff; margin-bottom: 1rem;
+}
+.checkout-badge svg { width: 27px; height: 27px }
+#plan.buying .complete { background: #dcf9eb; color: #027345 }
+#plan.buying .failed { background: #ffedf0; color: #b22542 }
+#plan.buying .slow { background: #fff3d8; color: #945500 }
+.checkout-badge.waiting::after {
+  content: ''; position: absolute; inset: -5px; border: 3px solid #d5f6ff; border-radius: 50%;
+  border-top-color: #008ac9; animation: pay-spin 1.2s linear infinite;
+}
+.checkout-badge.waiting svg { animation: pay-ring 2.2s ease-in-out infinite }
+.pay-steps {
+  display: grid; gap: 0; padding: .55rem 1rem; list-style: none; margin: 0;
+  background: #f5faff; border: 1px solid var(--line); border-radius: 18px;
+}
+.pay-steps li { display: flex; align-items: center; gap: .85rem; min-height: 42px; font-weight: 550; color: var(--muted); font-size: .94rem }
+.pay-steps li.current { font-weight: 750; color: #00469e }
+.pay-steps li.done { color: #126047 }
+.pay-steps span {
+  display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; border: 1px solid #bdd1e0; font-size: .8rem;
+}
+.pay-steps .current span { color: white; background: #0066d4; border-color: transparent; box-shadow: 0 0 0 4px #daecff }
+.pay-steps .done span { background: #cff5e6; border-color: transparent }
+.pay-steps .done svg { width: 16px; height: 16px; stroke-width: 3 }
+.checkout .payment-tip { margin-top: .8rem; font-size: .9rem; font-variant-numeric: tabular-nums; color: var(--ink) }
+.payment-feedback {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding: .25rem 0 .5rem;
+}
+.last-update { color: var(--muted); font-size: .83rem; font-variant-numeric: tabular-nums }
+.payment-feedback .refresh-payment { margin: 0; padding: 0; width: auto; font-size: .9rem; gap: .35rem }
+.checkout button:disabled { opacity: .75; cursor: progress }
+.refresh-payment svg { width: 16px; height: 16px }
+.refresh-payment:disabled svg { animation: pay-spin .8s linear infinite }
+@keyframes pay-spin { to { transform: rotate(360deg) } }
+@keyframes pay-ring { 5%,15% { transform: rotate(9deg) } 10%,20% { transform: rotate(-9deg) } 0%,25%,100% { transform: none } }
+@media (prefers-reduced-motion: reduce) {
+  .checkout-badge.waiting::after, .checkout-badge.waiting svg, .refresh-payment:disabled svg { animation: none }
+}
+@media (max-width: 480px) {
+  #plan.buying h2 { font-size: 1.65rem }
+  #plan.buying #terms { font-size: .96rem; line-height: 1.5 }
+  .pay-steps li { min-height: 38px; gap: .6rem }
+  .payment-feedback { gap: .25rem }
+}

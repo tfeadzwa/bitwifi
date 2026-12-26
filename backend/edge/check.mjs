@@ -126,7 +126,7 @@ const mf = new Miniflare(
               resultUrl:
                 origin + (ref === 'pilot' ? '/pilot/api/callback' : '/api/v1/webhooks/pesepay'),
               ...(scenario === 'conflict' ? { merchantReference: 'other' } : {}),
-              transactionStatus: 'SUCCESS',
+              transactionStatus: /^[A-Z_]+$/.test(scenario) ? scenario : 'SUCCESS',
               amountDetails: { amount: scenario === 'wrong' ? 0.35 : 0.25, currencyCode: 'USD' },
             });
           }
@@ -180,7 +180,7 @@ async function call(path, auth, data, status = 200, key, method) {
 }
 try {
   const db = await mf.getD1Database('DB', 'billing');
-  const schema = ['0001_billing', '0002_support', '0003_sms']
+  const schema = ['0001_billing', '0002_support', '0003_sms', '0004_recovery']
     .map((n) => readFileSync('edge/migrations/' + n + '.sql', 'utf8'))
     .join('\n');
   for (const chunk of schema.split(
@@ -317,6 +317,59 @@ try {
   assert.equal(messages.length, 2);
   assert.equal(issued, 3);
   assert.equal(charges, 5);
+  // A natural terminal result must stop polling, including a TIME_OUT from PesePay.
+  for (const [i, failure] of ['TIME_OUT', 'DECLINED', 'SERVICE_UNAVAILABLE'].entries()) {
+    scenario = 'PROCESSING';
+    const t = secret();
+    const result = await call(
+      'orders',
+      t,
+      { ...order, customerPhone: '078123450' + i },
+      201,
+      randomUUID(),
+    );
+    for (let pass = 0; pass < 40; pass++) {
+      const row = await db
+        .prepare('SELECT checks,due FROM orders WHERE id=?')
+        .bind(result.id)
+        .first();
+      if (row.checks && row.due < Date.now() + 10000) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    scenario = failure;
+    await db.prepare('UPDATE orders SET due=1 WHERE id=?').bind(result.id).run();
+    const checked = await call('orders/current', t);
+    assert.equal(checked.state, 'FAILED');
+    assert.equal(checked.failure, failure);
+    assert.equal(checked.voucherStatus, 'CANCELLED');
+  }
+  assert.equal(messages.length, 2);
+  scenario = 'success';
+  const before = [charges, issued];
+  const recover = (customerPhone) => call('vouchers/recover', null, { customerPhone }, 202);
+  const unknown = await recover('0781111111');
+  assert.deepEqual(unknown, { accepted: true });
+  assert.deepEqual(await recover(order.customerPhone), unknown);
+  assert.equal(messages.length, 2);
+  await db
+    .prepare("UPDATE notifications SET created_at=created_at-120000 WHERE kind='PURCHASE'")
+    .run();
+  const responses = await Promise.all([recover('+263781234567'), recover(order.customerPhone)]);
+  assert.deepEqual(responses, [unknown, unknown]);
+  for (let count = 0; count < 30 && messages.length < 3; count++)
+    await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(messages.length, 3);
+  assert.equal(messages[2].destination, '263781234567');
+  assert.ok(
+    messages[2].messageText.includes('SAMPLE1') &&
+      messages[2].messageText.includes('no new payment'),
+  );
+  assert.equal(
+    (await db.prepare("SELECT count(*) n FROM notifications WHERE kind='RECOVERY'").first()).n,
+    1,
+  );
+  assert.deepEqual([charges, issued], before);
+  await call('vouchers/recover', null, { customerPhone: order.customerPhone }, 429);
   for (const path of [
     'orders',
     'payments',

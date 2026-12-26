@@ -1,20 +1,64 @@
 import { InboxIQ } from '../src/services/sms.js';
-import { first, run, all, unseal } from './shared.js';
+import { first, run, all, unseal, phoneHash, body, fail, ok } from './shared.js';
+import { normalizePhone } from '../src/services/orders.js';
 
 export const smsEnabled = (e) =>
   [e.INBOXIQ_USERNAME, e.INBOXIQ_PASSWORD, e.INBOXIQ_API_KEY].every(
     (s) => typeof s === 'string' && s.trim().length > 0,
   );
 
+// Give the same response for unknown numbers, missing orders and cooldowns.
+// No voucher or customer information goes back to the requesting browser.
+export async function recoverVoucher(req, e, ctx) {
+  if (!smsEnabled(e)) fail(503, 'SMS temporarily unavailable.');
+  const input = await body(req);
+  let phone;
+  try {
+    phone = normalizePhone(input.customerPhone);
+  } catch {
+    fail(400, 'Invalid mobile number.');
+  }
+  if (!/^07[789]/.test(phone) || Object.keys(input).length !== 1)
+    fail(400, 'Enter only your EcoCash number.');
+  const hash = phoneHash(e, phone);
+  const now = Date.now();
+  const day = 86400000;
+  // A single conditional insert serializes concurrent requests across edge locations.
+  const job = await first(
+    e,
+    `INSERT INTO notifications(order_id,kind,state,created_at)
+    SELECT o.id,'RECOVERY','QUEUED',? FROM orders o
+    WHERE o.phone_hash=? AND o.source='checkout' AND o.sms_requested=1
+    AND o.state='PAID' AND o.voucher_status='ISSUED' AND o.issued_at>=?
+    AND NOT EXISTS (SELECT 1 FROM notifications n JOIN orders p ON p.id=n.order_id
+      WHERE p.phone_hash=? AND ((n.kind='RECOVERY' AND n.created_at>?) OR (n.kind='PURCHASE' AND n.created_at>?)))
+    AND (SELECT count(*) FROM notifications n JOIN orders p ON p.id=n.order_id
+      WHERE p.phone_hash=? AND n.kind='RECOVERY' AND n.created_at>?)<3
+    ORDER BY o.issued_at DESC,o.id DESC LIMIT 1 RETURNING id,order_id`,
+    now,
+    hash,
+    now - day * 30,
+    hash,
+    now - 300000,
+    now - 60000,
+    hash,
+    now - day,
+  );
+  if (job) ctx.waitUntil(sendVoucher(e, job.order_id, job.id));
+  return ok({ accepted: true }, 202);
+}
+
 // The issuance trigger enqueues one notification in the same transaction as the voucher.
 // A submission without a receipt might still cost credit. Never resubmit it automatically.
-export async function sendVoucher(e, id) {
+export async function sendVoucher(e, id, notificationId = null) {
   if (!smsEnabled(e)) return;
   const claimed = await first(
     e,
-    "UPDATE notifications SET state='SENDING',started_at=? WHERE order_id=? AND kind='PURCHASE' AND state='QUEUED' RETURNING id",
+    "UPDATE notifications SET state='SENDING',started_at=? WHERE order_id=? AND ((? IS NULL AND kind='PURCHASE') OR id=?) AND state='QUEUED' RETURNING id,kind",
     Date.now(),
     id,
+    notificationId,
+    notificationId,
   );
   if (!claimed) return;
   let state = 'REVIEW',
@@ -36,13 +80,19 @@ export async function sendVoucher(e, id) {
           ? minutes / 60 + ' hr'
           : minutes + ' min';
     const text =
-      'BIT-WiFi: USD ' +
-      (order.amount_cents / 100).toFixed(2) +
-      ' paid. ' +
-      duration +
-      ' voucher: ' +
-      code +
-      '. Enter on the BIT-WiFi sign-in page. Keep private.';
+      claimed.kind === 'RECOVERY'
+        ? 'BIT-WiFi: Your ' +
+          duration +
+          ' voucher: ' +
+          code +
+          '. Same code, no new payment. Original expiry applies. Keep private.'
+        : 'BIT-WiFi: USD ' +
+          (order.amount_cents / 100).toFixed(2) +
+          ' paid. ' +
+          duration +
+          ' voucher: ' +
+          code +
+          '. Enter on the BIT-WiFi sign-in page. Keep private.';
     const sender = new InboxIQ({
       username: e.INBOXIQ_USERNAME,
       password: e.INBOXIQ_PASSWORD,
@@ -79,7 +129,7 @@ export async function processMessages(e) {
   if (!smsEnabled(e)) return;
   const rows = await all(
     e,
-    "SELECT order_id FROM notifications WHERE kind='PURCHASE' AND state='QUEUED' ORDER BY created_at LIMIT 5",
+    "SELECT id,order_id FROM notifications WHERE kind IN ('PURCHASE','RECOVERY') AND state='QUEUED' ORDER BY created_at LIMIT 5",
   );
-  await Promise.all(rows.map((r) => sendVoucher(e, r.order_id)));
+  await Promise.all(rows.map((r) => sendVoucher(e, r.order_id, r.id)));
 }

@@ -78,6 +78,89 @@ test('mobile EcoCash recovers a lost payment response without a second charge', 
   expect(payments).toHaveLength(1)
 })
 
+test('EcoCash waits visibly, checks automatically, handles delays and shows a terminal outcome', async ({ page }) => {
+  await page.setViewportSize({width: 375,height: 765})
+  const now = Date.now()
+  let checks = 0, delay = false, finish = false, release
+  const pending = new Promise(resolve => {release=resolve})
+  await page.addInitScript(() => {
+    sessionStorage.setItem('bitwifi-active-order', JSON.stringify({ token:'f'.repeat(64),expires: Date.now()+86400000 }))
+  })
+  await page.route('**/api/v1/orders/current',async route=>{
+    expect(route.request().method()).toBe('GET')
+    checks++
+    if(checks===2) await pending
+    return route.fulfill({ json:{success:true,data:{id:'11111111-1111-1111-1111-111111111111',createdAt:now-(delay?95000:0),
+      amountCents:25,state:finish?'FAILED':'AWAITING_VERIFICATION',failure:finish?'TIME_OUT':null}} })
+  })
+  await page.goto('/#plans')
+  await expect(page.locator('#terms')).toContainText('PIN on your phone')
+  await expect(page.locator('.pay-steps .current')).toHaveText(/Confirm payment/)
+  await expect(page.locator('.checkout-badge.waiting')).toBeVisible()
+  await expect(page.locator('.payment-tip')).toContainText('elapsed')
+  if (process.env.CHECKOUT_PREVIEW) await page.screenshot({ path: '../backend/.local/checkout-phone.png', animations:'disabled' })
+  await page.getByRole('button',{name:'Check status'}).click()
+  await expect(page.locator('.last-update')).toHaveText('Checking…')
+  await expect(page.locator('.refresh-payment')).toBeDisabled()
+  delay=true
+  release()
+  await expect(page.locator('#plan-heading')).toHaveText('Still waiting for EcoCash')
+  await expect(page.locator('#terms')).toContainText('Do not pay again')
+  await expect(page.locator('.checkout a')).toHaveAttribute('href',/11111111-/)
+  finish=true
+  await page.getByText('Close and check later').click()
+  await page.getByRole('button',{name:'View my order'}).click()
+  await expect(page.locator('#plan-heading')).toHaveText('Payment unsuccessful')
+  await expect(page.locator('#terms')).toContainText('expired')
+  await expect(page.locator('.refresh-payment')).toHaveCount(0)
+  await page.getByText('Back to plans').click()
+  await expect(page.locator('.resume-order')).toBeHidden()
+})
+
+test('automatic status checks reveal a verified voucher without tapping refresh', async ({page})=>{
+  let reads=0
+  await page.addInitScript(() => sessionStorage.setItem('bitwifi-active-order', JSON.stringify({token:'a'.repeat(64),expires:Date.now()+86400000})))
+  await page.route('**/api/v1/orders/**', route=>{
+    expect(route.request().method()).toBe('GET')
+    const data=route.request().url().endsWith('/voucher')?{code:'AUTOCODE'}:(
+      ++reads===1?{state:'AWAITING_VERIFICATION',amountCents:25}:{id:'order',state:'PAID',voucherStatus:'ISSUED',smsStatus:'SUBMITTED'})
+    return route.fulfill({json:{success:true,data}})
+  })
+  await page.goto('/#plans')
+  await expect(page.locator('.checkout output')).toHaveText('AUTOCODE',{timeout:10000})
+  expect(reads).toBe(2)
+})
+
+test('forgotten voucher recovery takes only the original number and never shows a code', async ({page})=>{
+  const requests=[]
+  await page.setViewportSize({width:320,height:620})
+  await page.route('**/api/v1/**',route=>{
+    if(route.request().url().endsWith('/packages'))return route.fulfill({json:{packages:[]}})
+    requests.push(route.request())
+    return route.fulfill({status:202,json:{success:true,data:{accepted:true}}})
+  })
+  await page.goto('/#plans')
+  await page.locator('.retrieve-code').click()
+  if (process.env.CHECKOUT_PREVIEW) await page.screenshot({ path: '../backend/.local/recovery-phone.png', animations:'disabled' })
+  await page.locator('#recover-phone').fill('0')
+  await page.getByRole('button',{name:'Text my voucher'}).click()
+  await expect(page.locator('.checkout [role=alert]')).toBeVisible()
+  await page.locator('#recover-phone').fill('+263781234567')
+  await page.getByRole('button',{name:'Text my voucher'}).click()
+  await expect(page.locator('#terms')).toContainText('4567')
+  await expect(page.locator('#terms')).not.toContainText('0781234567')
+  await expect(page.locator('.checkout output')).toHaveCount(0)
+  expect(requests).toHaveLength(1)
+  expect(requests[0].url()).toMatch(/\/vouchers\/recover$/)
+  expect(requests[0].postDataJSON()).toEqual({customerPhone:'0781234567'})
+  await page.getByRole('button',{name:'Done'}).click()
+  await page.getByRole('button',{name:'Get help'}).click()
+  await page.getByText('I need help with my voucher').click()
+  await page.locator('.recover-help').click()
+  await expect(page.locator('#recover-phone')).toBeVisible()
+  expect(await page.locator('#plan').evaluate(d=>d.scrollWidth<=d.clientWidth)).toBe(true)
+})
+
 test('mobile pilot requires review, submits once and recovers a voucher on refresh', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 750 })
   const submissions = []

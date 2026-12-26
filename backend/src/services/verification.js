@@ -1,5 +1,9 @@
 const failures = new Set([
   'FAILED',
+  'TERMINATED',
+  'CLOSED',
+  'ERROR',
+  'SERVICE_UNAVAILABLE',
   'CANCELLED',
   'DECLINED',
   'INSUFFICIENT_FUNDS',
