@@ -5,13 +5,34 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>BIT-WiFi · Admin</title>
-    <link rel="icon" href="../public/mark.svg" />
+    <link rel="icon" href="../public/bit-mark.png" type="image/png" />
+    <link rel="apple-touch-icon" href="../public/bit-mark.png" />
     <script type="module" src="./main.js"></script>
   </head>
   <body>
+    <div id="loading" role="status" aria-live="polite" aria-atomic="true">
+      <div class="signal">
+        <img
+          class="bit-mark"
+          src="../public/bit-mark.png"
+          width="52"
+          height="52"
+          alt=""
+        />
+      </div>
+      <span>Opening BIT-WiFi…</span>
+    </div>
     <main id="login" hidden>
       <section class="art">
-        <div class="logo"><i data-lucide="wifi"></i>BIT-WiFi</div>
+        <div class="logo">
+          <img
+            class="bit-mark"
+            src="../public/bit-mark.png"
+            width="44"
+            height="44"
+            alt=""
+          />BIT-WiFi
+        </div>
         <div class="rings">
           <div><i data-lucide="radio-tower"></i></div>
         </div>
@@ -21,7 +42,15 @@
       </section>
       <section class="entry">
         <form id="signin">
-          <div class="logo"><i data-lucide="wifi"></i>BIT-WiFi</div>
+          <div class="logo">
+            <img
+              class="bit-mark"
+              src="../public/bit-mark.png"
+              width="44"
+              height="44"
+              alt=""
+            />BIT-WiFi
+          </div>
           <div class="loginicon"><i data-lucide="lock-keyhole"></i></div>
           <h1>Admin sign in</h1>
           <p>Access the BIT-WiFi management console.</p>
@@ -66,7 +95,15 @@
     </main>
     <div id="console" hidden>
       <aside>
-        <div class="logo"><i data-lucide="wifi"></i>BIT-WiFi</div>
+        <div class="logo">
+          <img
+            class="bit-mark"
+            src="../public/bit-mark.png"
+            width="38"
+            height="38"
+            alt=""
+          />BIT-WiFi
+        </div>
         <nav></nav>
         <div class="sidebottom">
           <a href="https://bitwifi.co.zw" rel="noopener" target="_blank"
@@ -81,6 +118,13 @@
           <button id="menu" aria-label="Open menu">
             <i data-lucide="menu"></i>
           </button>
+          <img
+            class="bit-mark"
+            src="../public/bit-mark.png"
+            width="30"
+            height="30"
+            alt="BIT-WiFi"
+          />
           <span>Workspace</span><i data-lucide="chevron-right"></i
           ><strong id="crumb"></strong>
           <div class="grow"></div>

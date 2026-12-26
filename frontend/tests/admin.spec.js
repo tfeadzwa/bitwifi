@@ -1,5 +1,87 @@
 import { test, expect } from "@playwright/test";
 import { preview } from "vite";
+test("admin uses the site mark and reports slow, interrupted and failed loads", async ({
+  page,
+}) => {
+  const server = await preview({
+    root: "admin",
+    preview: { host: "127.0.0.1", port: 4198 },
+  });
+  let releaseSession, releasePayments;
+  const session = new Promise((resolve) => {
+    releaseSession = resolve;
+  });
+  const payments = new Promise((resolve) => {
+    releasePayments = resolve;
+  });
+  let fail = true;
+  await page.route("**/api/v1/admin/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.split("/admin/")[1];
+    if (path === "session") await session;
+    if (path === "manage/payments") await payments;
+    if (path === "audit" && fail) {
+      fail = false;
+      return route.fulfill({
+        status: 503,
+        json: { success: false, message: "Temporary failure" },
+      });
+    }
+    const data =
+      path === "session"
+        ? { role: "viewer" }
+        : path === "audit"
+          ? []
+          : { rows: [] };
+    return route.fulfill({ json: { success: true, data } });
+  });
+  try {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(server.resolvedUrls.local[0] + "#payments");
+    const loader = page.locator("#loading");
+    await expect(loader).toBeVisible();
+    const mark = loader.locator("img");
+    await expect(mark).toHaveAttribute("src", /bit-mark.*png/);
+    await expect(page.locator("link[rel=icon]")).toHaveAttribute(
+      "href",
+      await mark.getAttribute("src"),
+    );
+    await expect
+      .poll(() => mark.evaluate((img) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    await expect
+      .poll(() =>
+        page
+          .locator(".signal")
+          .evaluate((el) => getComputedStyle(el, "::before").animationName),
+      )
+      .not.toBe("none");
+    releaseSession();
+    await expect(loader).toHaveText("Loading payments…");
+    await expect(page.locator("#refresh")).toBeDisabled();
+    await expect(page.locator("aside .logo img")).toBeVisible();
+    await expect(page.locator("nav a.selected svg")).toBeVisible();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect
+      .poll(() =>
+        page
+          .locator(".signal")
+          .evaluate((el) => getComputedStyle(el, "::before").animationName),
+      )
+      .toBe("none");
+    await page.locator('nav a[href="#activity"]').click();
+    await expect(loader).toBeHidden();
+    await expect(page.locator("#view")).toContainText("Temporary failure");
+    releasePayments();
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect(page.locator("#view h1")).toHaveText("Activity");
+    await expect(page.locator("#refresh")).toBeEnabled();
+    await expect(loader).toBeHidden();
+  } finally {
+    releaseSession();
+    releasePayments();
+    await server.close();
+  }
+});
 test("dashboard sign-in, orders, notes, packages, reports and mobile navigation", async ({
   page,
 }) => {
@@ -106,6 +188,7 @@ test("dashboard sign-in, orders, notes, packages, reports and mobile navigation"
   });
   try {
     await page.goto(server.resolvedUrls.local[0]);
+    await expect(page.locator(".art .logo img")).toBeVisible();
     await page.locator("#username").fill("admin");
     await page.locator("#password").fill("sample");
     await page.locator("#signin .primary").click();

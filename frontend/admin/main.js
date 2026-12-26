@@ -78,6 +78,7 @@ const icons = {
 const draw = () => createIcons({ icons, attrs: { "aria-hidden": "true" } });
 const $ = (s) => document.querySelector(s),
   view = $("#view"),
+  loading = $("#loading"),
   dialog = $("dialog");
 const esc = (v) =>
   String(v ?? "").replace(
@@ -170,9 +171,27 @@ function notify(msg) {
   $("#notice").hidden = false;
   timer = setTimeout(() => ($("#notice").hidden = true), 4500);
 }
+function busy(button, active) {
+  button.disabled = active;
+  if (active) button.setAttribute("aria-busy", "true");
+  else button.removeAttribute("aria-busy");
+}
+function loadingPage(active) {
+  if (active) {
+    loading.querySelector("span").textContent =
+      current === "network"
+        ? "Checking Reyee Cloud…"
+        : "Loading " + current + "…";
+    view.setAttribute("aria-busy", "true");
+  } else view.removeAttribute("aria-busy");
+  loading.hidden = !active;
+  view.hidden = active;
+  $("#refresh").disabled = active;
+}
 function logout() {
   session = null;
   revision++;
+  loadingPage(false);
   dialog.close();
   dialog.innerHTML = "";
   view.innerHTML = "";
@@ -191,6 +210,7 @@ function logout() {
 async function api(path, data, method = data ? "POST" : "GET") {
   const r = await fetch("/api/v1/admin/" + path, {
     method,
+    signal: method === "GET" ? AbortSignal.timeout(25000) : undefined,
     body: JSON.stringify(data),
     headers: data ? { "Content-Type": "application/json" } : {},
     redirect: "error",
@@ -209,6 +229,7 @@ async function api(path, data, method = data ? "POST" : "GET") {
 }
 function enter(info) {
   $("#changed").hidden = true;
+  view.before(loading);
   session = info;
   $("#login").hidden = true;
   $("#console").hidden = false;
@@ -223,6 +244,7 @@ function enter(info) {
     "</b><div>" +
     words(info.role) +
     "<small>BIT-WiFi</small></div>";
+  draw();
   navigate();
 }
 $("#show").onclick = () => {
@@ -240,7 +262,9 @@ $("#signin").onsubmit = async (e) => {
   e.preventDefault();
   const form = e.currentTarget,
     btn = form.querySelector(".primary");
-  btn.disabled = true;
+  busy(btn, true);
+  const label = btn.innerHTML;
+  btn.textContent = "Signing in…";
   form.querySelector("[role=alert]").textContent = "";
   try {
     await api("auth/login", Object.fromEntries(new FormData(form)));
@@ -249,7 +273,8 @@ $("#signin").onsubmit = async (e) => {
   } catch (err) {
     form.querySelector("[role=alert]").textContent = err.message;
   } finally {
-    btn.disabled = false;
+    btn.innerHTML = label;
+    busy(btn, false);
   }
 };
 $("#logout").onclick = async () => {
@@ -783,7 +808,7 @@ function bindPasswordForm() {
       alert.textContent = "The new passwords do not match.";
       return;
     }
-    btn.disabled = true;
+    busy(btn, true);
     btn.textContent = "Saving…";
     try {
       await api("auth/password", { currentPassword, newPassword });
@@ -797,18 +822,17 @@ function bindPasswordForm() {
     } catch (err) {
       alert.textContent = err.message;
     } finally {
-      btn.disabled = false;
+      busy(btn, false);
       btn.textContent = "Change password";
     }
   };
 }
 async function load() {
   const v = ++revision;
-  view.setAttribute("aria-busy", "true");
+  loadingPage(current !== "settings");
   try {
     let html;
     if (current === "network") {
-      view.innerHTML = title("Checking Reyee Cloud…");
       const [live, inventory] = await Promise.all([
         api("network").catch(() => null),
         api("vouchers/inventory").catch(() => null),
@@ -886,10 +910,12 @@ async function load() {
         $("#filter").onchange = () => $("#search").requestSubmit();
     }
   } catch (err) {
-    if (v === revision)
+    if (v === revision) {
       view.innerHTML = empty(err.message) + action("retry", "Retry");
+      draw();
+    }
   } finally {
-    if (v === revision) view.removeAttribute("aria-busy");
+    if (v === revision) loadingPage(false);
   }
 }
 function modal(name, content) {
@@ -912,10 +938,11 @@ const info = (entries) =>
     .join("") +
   "</dl>";
 async function detail(kind, id) {
+  const request = revision;
   const data = await api("manage/" + kind + "/" + id),
     o = data.order,
     client = kind === "customer";
-  if (!session) return;
+  if (!session || revision !== request) return;
   modal(
     client ? "Customer " + customer(o) : "Payment details",
     (client
@@ -989,13 +1016,13 @@ function submit(fn) {
   return async (ev) => {
     ev.preventDefault();
     const b = ev.target.querySelector("button");
-    b.disabled = true;
+    busy(b, true);
     try {
       await fn();
     } catch (err) {
       error(err);
     } finally {
-      b.disabled = false;
+      busy(b, false);
     }
   };
 }
@@ -1117,7 +1144,10 @@ document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-act]");
   if (!b || b.disabled) return;
   const [cmd, id] = b.dataset.act.split(":");
-  b.disabled = true;
+  const request = revision;
+  if (["order", "customer", "sync", "check", "reveal"].includes(cmd))
+    busy(b, true);
+  else b.disabled = true;
   try {
     if (cmd === "close") dialog.close();
     if (cmd === "export") download();
@@ -1125,6 +1155,7 @@ document.addEventListener("click", async (ev) => {
     if (cmd === "order" || cmd === "customer") await detail(cmd, id);
     if (cmd === "sync") {
       await api("ruijie/sync", {});
+      if (request !== revision) return;
       notify("Ruijie inventory refreshed");
       await load();
     }
@@ -1160,7 +1191,7 @@ document.addEventListener("click", async (ev) => {
   } catch (err) {
     error(err);
   } finally {
-    b.disabled = false;
+    busy(b, false);
   }
 });
 document.addEventListener("keydown", (e) => {

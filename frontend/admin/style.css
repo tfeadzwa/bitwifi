@@ -90,8 +90,7 @@ nav a:hover {
   background: #eef4ff;
   color: var(--blue);
 }
-button:disabled,
-[aria-busy="true"] {
+button:disabled {
   opacity: 0.55;
   pointer-events: none;
 }
@@ -167,11 +166,93 @@ textarea {
   font-weight: 850;
   gap: 9px;
 }
-.logo svg {
-  width: 36px;
-  height: 36px;
-  color: #33e3ff;
-  stroke-width: 3;
+.bit-mark {
+  background: #aeef82;
+  border-radius: 25%;
+  filter: hue-rotate(80deg) saturate(1.55) contrast(1.26) brightness(0.95);
+}
+.art .logo,
+.entry .logo {
+  font-size: 28px;
+  letter-spacing: -0.065em;
+}
+header .bit-mark {
+  display: none;
+}
+#loading {
+  min-height: 100dvh;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 32px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.workspace #loading {
+  min-height: clamp(270px, 65dvh, 650px);
+}
+.signal {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.signal::before,
+.signal::after {
+  content: "";
+  position: absolute;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 2px solid #11bfe6;
+  opacity: 0.24;
+}
+.signal::after {
+  transform: scale(1.3);
+  opacity: 0.12;
+}
+button[aria-busy="true"] {
+  opacity: 1;
+  cursor: progress;
+}
+button[aria-busy="true"] svg {
+  display: none;
+}
+button[aria-busy="true"]::before {
+  content: "";
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .signal::before,
+  .signal::after {
+    animation: signal 1.6s ease-out infinite;
+  }
+  .signal::after {
+    animation-delay: -0.8s;
+  }
+  button[aria-busy="true"]::before {
+    animation: rotate 0.8s linear infinite;
+  }
+  @keyframes signal {
+    from {
+      transform: scale(0.9);
+      opacity: 0.65;
+    }
+    to {
+      transform: scale(1.7);
+      opacity: 0;
+    }
+  }
+  @keyframes rotate {
+    to {
+      transform: rotate(360deg);
+    }
+  }
 }
 #login {
   min-height: 100dvh;
@@ -824,6 +905,9 @@ output {
   }
 }
 @media (max-width: 930px) {
+  header .bit-mark {
+    display: block;
+  }
   .workspace {
     margin: 0;
   }
@@ -866,9 +950,6 @@ output {
   .entry .logo {
     display: flex;
     margin-bottom: 55px;
-  }
-  .entry .logo svg {
-    color: var(--blue);
   }
   .loginicon {
     display: none;
