@@ -106,9 +106,24 @@ const words = (s) =>
     .replace(/^./, (s) => s.toUpperCase());
 const tag = (s) =>
   '<span class="tag ' +
-  (["PAID", "ISSUED", "MATCHED", "Visible", "Active"].includes(s)
+  ([
+    "PAID",
+    "ISSUED",
+    "MATCHED",
+    "Visible",
+    "Active",
+    "Online",
+    "Ready",
+  ].includes(s)
     ? "good"
-    : ["REVIEW", "REVIEW_REQUIRED", "FAILED", "CANCELLED"].includes(s)
+    : [
+          "REVIEW",
+          "REVIEW_REQUIRED",
+          "FAILED",
+          "CANCELLED",
+          "Offline",
+          "Unavailable",
+        ].includes(s)
       ? "bad"
       : "") +
   '">' +
@@ -120,6 +135,7 @@ const nav = {
   vouchers: "ticket",
   customers: "users",
   packages: "package",
+  network: "radio-tower",
   revenue: "chart-no-axes-combined",
   activity: "history",
   settings: "lock-keyhole",
@@ -596,6 +612,123 @@ function packages() {
     "</section>"
   );
 }
+function planReadiness(p, inventory) {
+  if (!p.visible) return "Hidden";
+  if (!session.checkout) return "Checkout disabled";
+  if (!inventory.current) return "Sync required";
+  if (!p.priceEligible) return "Outside EcoCash price limits";
+  return (
+    {
+      MATCHED: "Ready",
+      NO_DURATION_MATCH: "No matching total duration",
+      DEVICE_OR_SSID_MISMATCH: "Check device limit and Wi-Fi name",
+      REVIEW_MAPPING: "Check assigned profile ID",
+      AMBIGUOUS: "Multiple profiles match",
+    }[p.status] || "Check profile"
+  );
+}
+function network(live, inventory) {
+  const devices = live?.devices;
+  const online = devices?.filter((d) => d.status === "Online") || [];
+  const count = (key) =>
+    !online.length || online.some((d) => d[key] == null)
+      ? "—"
+      : online.reduce((n, d) => n + d[key], 0);
+  const header = title(
+    "Reyee Cloud · BIT-WiFi",
+    canEdit()
+      ? action("sync", "Sync profiles & vouchers", "refresh-cw", "primary")
+      : "",
+  );
+  const summary = devices
+    ? `<div class="net-metrics metrics">${[
+        [
+          "Online access points",
+          online.length + " / " + devices.length,
+          "radio-tower",
+        ],
+        ["Connected clients", count("connected"), "wifi"],
+        ["Active clients", count("active"), "users"],
+        ["Vouchers in use", inventory?.totals.inUse ?? "—", "ticket"],
+      ]
+        .map(
+          ([label, value, symbol]) =>
+            `<div class="panel"><div class="symbol">${icon(symbol)}</div><div><p>${label}</p><b>${esc(value)}</b></div></div>`,
+        )
+        .join("")}</div>`
+    : "";
+  const section = (label, stamp, contents) =>
+    `<section class="panel network-panel"><div class="heading"><h2>${label}</h2><span>${stamp}</span></div>${contents}</section>`;
+  const access = section(
+    "Access points",
+    live ? "Checked " + date(live.checkedAt) : "",
+    !devices
+      ? '<div class="net-warning">Reyee status unavailable. Refresh to check again.</div>'
+      : !devices.length
+        ? empty("No access points found in this project.")
+        : table(
+            ["Access point", "Model", "Status", "Connected", "Active"],
+            devices.map((d) => [
+              esc(d.name),
+              esc(d.model || "—"),
+              tag(d.status),
+              d.connected ?? "—",
+              d.active ?? "—",
+            ]),
+          ),
+  );
+  if (!inventory)
+    return (
+      header +
+      summary +
+      access +
+      section(
+        "Voucher profiles",
+        "",
+        empty("No inventory available. Ask an administrator to sync Reyee."),
+      )
+    );
+  const { totals, packages, syncedAt } = inventory;
+  const ready = packages.filter(
+    (p) => planReadiness(p, inventory) === "Ready",
+  ).length;
+  const rows = packages.map((p) => {
+    const reason = planReadiness(p, inventory);
+    return [
+      esc(p.name),
+      reason === "Ready" || reason === "Hidden"
+        ? tag(reason)
+        : '<strong class="net-issue">' + esc(reason) + "</strong>",
+      esc(p.profile || "—"),
+      p.unused ?? "—",
+      p.inUse ?? "—",
+      p.expired ?? "—",
+    ];
+  });
+  const note = `<div class="net-stock"><b>All Reyee vouchers</b><span>${totals.unused} unused</span><span>${totals.inUse} in use</span><span>${totals.expired} expired</span>${totals.unknown ? `<span>${totals.unknown} unknown</span>` : ""}</div>`;
+  return (
+    header +
+    summary +
+    access +
+    section(
+      "Voucher profiles",
+      "Synced " + date(syncedAt),
+      note +
+        table(
+          [
+            "Package",
+            "EcoCash checkout",
+            "Reyee profile",
+            "Unused",
+            "In use",
+            "Expired",
+          ],
+          rows,
+        ),
+    ) +
+    `<p class="foot">${ready} of ${packages.filter((p) => p.visible).length} visible packages ready for EcoCash. Voucher counts cover all Reyee profiles, including those outside the website. Access point counts refresh when you reopen this page. Profiles and vouchers sync every six hours.</p>`
+  );
+}
 function settings() {
   const field = (id, label, mode) => `
     <div><label for="${id}">${label}</label>
@@ -674,7 +807,15 @@ async function load() {
   view.setAttribute("aria-busy", "true");
   try {
     let html;
-    if (current === "settings") {
+    if (current === "network") {
+      view.innerHTML = title("Checking Reyee Cloud…");
+      const [live, inventory] = await Promise.all([
+        api("network").catch(() => null),
+        api("vouchers/inventory").catch(() => null),
+      ]);
+      if (v !== revision) return;
+      html = network(live, inventory);
+    } else if (current === "settings") {
       html = settings();
     } else if (["overview", "revenue"].includes(current)) {
       const data = await api("manage/overview?days=" + days);

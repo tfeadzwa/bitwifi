@@ -106,6 +106,20 @@ const mf = new Miniflare(
             ]);
           if (path.endsWith('/access_token'))
             return Response.json({ code: 0, accessToken: 'fake' });
+          if (path.endsWith('/maint/devices'))
+            return Response.json({
+              code: 0,
+              totalCount: 1,
+              deviceList: [
+                {
+                  serialNumber: 'mock',
+                  groupId: 42,
+                  onlineStatus: 'ON',
+                  staNums: 3,
+                  staActiveNums: 2,
+                },
+              ],
+            });
           if (path.endsWith('/getList/42')) {
             if (scenario === 'cloud-offline') return new Response('unavailable', { status: 503 });
             return Response.json({
@@ -265,6 +279,10 @@ try {
     headers: { cookie },
   });
   const stock = (await inventory.json()).data;
+  assert.equal(stock.current, true);
+  assert.ok(stock.packages.some((p) => p.profile === '30m' && p.priceEligible));
+  await call('admin/network', null, undefined, 401);
+  assert.equal((await call('admin/network', viewer)).devices[0].connected, 3);
   assert.ok(stock.syncedAt > 0 && stock.packages.some((p) => p.id === '30-minutes'));
   assert.ok(Array.isArray(await call('admin/vouchers/inventory', viewer)));
   assert.equal(

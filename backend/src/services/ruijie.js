@@ -151,6 +151,46 @@ export function createRuijie({
       (Array.isArray(groups) ? groups : [groups]).forEach(visit);
       return projects;
     },
+    // Device pages use a zero-based offset. Return operational fields only.
+    async accessPoints(id) {
+      const project = groupId(id);
+      const devices = [];
+      const seen = new Set();
+      let total;
+      do {
+        const { deviceList, totalCount } = await read('maint/devices', {
+          group_id: project,
+          common_type: 'AP',
+          page: devices.length,
+          per_page: 50,
+        });
+        const size = number(totalCount);
+        valid(size !== null && Array.isArray(deviceList), 'Invalid device list');
+        total ??= size;
+        valid(
+          size === total &&
+            devices.length + deviceList.length <= total &&
+            (deviceList.length || !total),
+          'Device list changed',
+        );
+        for (const ap of deviceList) {
+          valid(
+            number(ap.groupId) === project && ap.serialNumber && !seen.has(ap.serialNumber),
+            'Invalid access point',
+          );
+          seen.add(ap.serialNumber);
+          const online = ap.onlineStatus === 'ON';
+          devices.push({
+            name: ap.aliasName || ap.name || 'Access point ' + (devices.length + 1),
+            model: ap.productClass || null,
+            status: online ? 'Online' : ap.onlineStatus === 'OFF' ? 'Offline' : 'Unknown',
+            connected: online ? number(ap.staNums) : null,
+            active: online ? number(ap.staActiveNums) : null,
+          });
+        }
+      } while (devices.length < total);
+      return devices;
+    },
     async profiles(id) {
       // Profiles use one-based pageIndex, unlike the voucher list's start offset.
       // Never match a package against a partial or changing catalog.

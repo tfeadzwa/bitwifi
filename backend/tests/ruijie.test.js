@@ -49,6 +49,44 @@ function setup(...bodies) {
   return { calls, cloud, charged: () => charged };
 }
 const auth = { code: 0, accessToken: 'token-a' };
+test('access points use offsets and omit hardware identifiers and offline counts', async () => {
+  const ap = {
+    serialNumber: 'PRIVATE',
+    groupId: 42,
+    onlineStatus: 'ON',
+    staNums: '4',
+    staActiveNums: 2,
+    productClass: 'RAP',
+    mac: 'PRIVATE',
+    localIp: 'PRIVATE',
+  };
+  const devices = (row) => ({ code: 0, totalCount: 2, deviceList: [row] });
+  const { cloud, calls } = setup(
+    auth,
+    devices(ap),
+    devices({ ...ap, serialNumber: 'other', onlineStatus: 'OFF' }),
+  );
+  const rows = await cloud.accessPoints(42);
+  assert.equal(calls[1].url.pathname, '/service/api/maint/devices');
+  assert.equal(calls[1].url.searchParams.get('common_type'), 'AP');
+  assert.equal(calls[2].url.searchParams.get('page'), '1');
+  assert.deepEqual(
+    rows.map((d) => [d.status, d.connected, d.active]),
+    [
+      ['Online', 4, 2],
+      ['Offline', null, null],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(rows), /PRIVATE/);
+  await assert.rejects(
+    setup(auth, devices(ap), devices(ap)).cloud.accessPoints(42),
+    /Invalid access point/,
+  );
+  await assert.rejects(
+    setup(auth, devices({ ...ap, groupId: 43 })).cloud.accessPoints(42),
+    /Invalid access point/,
+  );
+});
 const tree = {
   code: 0,
   groups: {

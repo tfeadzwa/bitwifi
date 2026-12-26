@@ -462,6 +462,59 @@ dialog {
   gap: 18px;
   margin-bottom: 22px;
 }
+.net-metrics > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 16px;
+}
+.net-metrics .symbol {
+  flex: none;
+}
+.net-metrics .panel:first-child .symbol {
+  color: #09765d;
+  background: #def8ee;
+}
+.net-metrics .panel:last-child .symbol {
+  color: #7350b7;
+  background: #f0eafa;
+}
+.network-panel .heading,
+.net-stock {
+  flex-wrap: wrap;
+}
+.net-stock {
+  display: flex;
+  gap: 8px 24px;
+  padding: 0 22px 20px;
+  color: var(--gray);
+  font-size: 14px;
+}
+.net-stock b {
+  color: var(--ink);
+}
+.net-warning {
+  padding: 0 22px 22px;
+  color: #a54712;
+}
+.net-issue {
+  color: #a54712;
+  white-space: normal;
+}
+@media (max-width: 700px) {
+  .net-metrics > div {
+    align-items: start;
+    flex-direction: column;
+    padding: 14px;
+  }
+  .net-stock {
+    padding: 0 16px 16px;
+    gap: 8px 12px;
+  }
+  .net-stock b {
+    width: 100%;
+  }
+}
 .security {
   max-width: 560px;
 }

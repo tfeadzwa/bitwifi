@@ -132,12 +132,37 @@ export async function admin(req, e, path, url) {
       return {
         id: p.id,
         status,
+        ...(browser
+          ? {
+              name: p.name,
+              profile: profile?.name ?? null,
+              visible: !!p.visible,
+              inUse: stock?.inUse ?? null,
+              expired: stock?.expired ?? null,
+              priceEligible: p.price_cents >= s.limits.min && p.price_cents <= s.limits.max,
+            }
+          : {}),
         unused: stock?.unused ?? null,
         lowStock: stock ? stock.unused <= p.low_stock : null,
       };
     });
     if (path === 'ruijie') return ok({ ...s, packages });
-    return ok(browser ? { packages, syncedAt: s.syncedAt } : packages);
+    if (!browser) return ok(packages);
+    const { total, unused, inUse, expired, unknown, unmatched } = s.inventory;
+    return ok({
+      packages,
+      syncedAt: s.syncedAt,
+      current: s.groupId === e.RUIJIE_GROUP_ID && Date.now() - s.syncedAt < 86400000,
+      totals: { total, unused, inUse, expired, unknown, unmatched },
+    });
+  }
+  if (path === 'network' && method === 'GET') {
+    try {
+      const devices = await cloud(e, AbortSignal.timeout(10000)).accessPoints(e.RUIJIE_GROUP_ID);
+      return ok({ devices, checkedAt: Date.now() });
+    } catch {
+      fail(503, 'Unable to read access points from Reyee. Refresh to try again.');
+    }
   }
   const updating = path.startsWith('packages/') && method === 'PATCH';
   if (updating || (path === 'packages' && method === 'POST')) {

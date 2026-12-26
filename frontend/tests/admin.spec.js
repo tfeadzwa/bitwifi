@@ -9,6 +9,7 @@ test("dashboard sign-in, orders, notes, packages, reports and mobile navigation"
   });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  let offline = false;
   let user = null,
     saved = false;
   const now = Date.now();
@@ -27,12 +28,26 @@ test("dashboard sign-in, orders, notes, packages, reports and mobile navigation"
       path = new URL(req.url()).pathname.split("/admin/")[1];
     if (path === "auth/login") user = req.postDataJSON().username;
     if (path === "auth/logout") user = null;
+    if (path === "network" && offline)
+      return route.fulfill({ status: 503, json: { success: false } });
     if (!user && path !== "auth/logout")
       return route.fulfill({ status: 401, json: { success: false } });
     if (path === "packages/30-minutes")
       saved = req.postDataJSON().priceCents === 35;
     const responses = {
-      session: { role: user },
+      session: { role: user, checkout: true },
+      network: {
+        devices: [
+          {
+            name: "Test AP",
+            model: "RAP",
+            status: "Online",
+            connected: 4,
+            active: 2,
+          },
+        ],
+        checkedAt: now,
+      },
       "manage/overview": {
         stats: { revenue: 25, paid: 1, issued: 1, customers: 0, review: 0 },
         series: [],
@@ -52,7 +67,28 @@ test("dashboard sign-in, orders, notes, packages, reports and mobile navigation"
           revision: 1,
         },
       ],
-      "vouchers/inventory": { packages: [], syncedAt: now },
+      "vouchers/inventory": {
+        current: true,
+        packages: [
+          {
+            id: "1-hour",
+            name: "1 hour",
+            visible: true,
+            priceEligible: true,
+            status: "MATCHED",
+            profile: "1Hour",
+          },
+          {
+            id: "1-month",
+            name: "1 month",
+            visible: true,
+            priceEligible: true,
+            status: "DEVICE_OR_SSID_MISMATCH",
+          },
+        ],
+        totals: { unused: 1, inUse: 2, expired: 3 },
+        syncedAt: now,
+      },
       ["manage/order/" + order.id]: {
         order,
         history: [],
@@ -90,6 +126,7 @@ test("dashboard sign-in, orders, notes, packages, reports and mobile navigation"
       "payments",
       "revenue",
       "activity",
+      "network",
       "settings",
     ]) {
       await page.locator("#menu").click();
@@ -97,6 +134,21 @@ test("dashboard sign-in, orders, notes, packages, reports and mobile navigation"
       await expect(page.locator("#view h1")).toHaveText(
         new RegExp(section, "i"),
       );
+      if (section === "network") {
+        await expect(page.locator(".net-metrics")).toBeVisible();
+        await expect(page.locator(".net-metrics")).toContainText("1 / 1");
+        await expect(page.locator("#view")).toContainText("Check device limit");
+        await expect(page.locator("#view")).toContainText(
+          "1 of 2 visible packages",
+        );
+        offline = true;
+        await page.locator("#refresh").click();
+        await expect(page.locator(".net-warning")).toContainText("unavailable");
+        await expect(page.locator(".net-metrics")).toHaveCount(0);
+        await expect(page.locator("#view")).toContainText(
+          "1 of 2 visible packages",
+        );
+      }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(375);
