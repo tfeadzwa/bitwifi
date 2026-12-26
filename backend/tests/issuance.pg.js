@@ -88,8 +88,21 @@ export async function issuanceChecks(t, db) {
   };
   const verify = async (id) => {
     await db.query('UPDATE orders SET next_check=now() WHERE id=$1', [id]);
-    await checkout.reconcile();
+    assert.equal(await checkout.reconcile(randomUUID()), false);
+    assert.equal(await checkout.reconcile(id), true);
   };
+  await t.test('a changed quote blocks submission before any charge', async () => {
+    await assert.rejects(
+      checkout.create(
+        { packageId: '2-days', customerPhone: '0780000019' },
+        randomUUID(),
+        randomBytes(32).toString('hex'),
+        { id: '2-days', cents: 99, currency: 'USD', minutes: 2880 },
+      ),
+      (error) => error.status === 409,
+    );
+    assert.equal(payments, 0);
+  });
   await t.test('missing profile blocks charges, mixed environments rejected', async () => {
     await assert.rejects(buy('5-days'), (e) => e.status === 404);
     await assert.rejects(buy('3-weeks'), (e) => e.code === 'RUIJIE_PROFILE_UNAVAILABLE');
@@ -112,7 +125,8 @@ export async function issuanceChecks(t, db) {
       assert.equal(paid.sms_status, null);
       assert.equal(summary((await order.create()).row).voucherStatus, 'QUEUED');
       await assert.rejects(checkout.voucher(paid));
-      const claims = await Promise.all([checkout.fulfill(), checkout.fulfill()]);
+      assert.equal(await checkout.fulfill(randomUUID()), false);
+      const claims = await Promise.all([checkout.fulfill(order.id), checkout.fulfill(order.id)]);
       assert.deepEqual(claims.sort(), [false, true]);
       assert.deepEqual(posts, [
         { quantity: 1, profile: profile.authProfileId, userGroupId: 25, comment: order.id },

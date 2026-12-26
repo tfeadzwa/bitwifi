@@ -55,11 +55,11 @@ export class Checkout {
     this.provider = provider;
     this.mode = mode;
   }
-  async fulfill() {
-    return issueNext(this.db, this.mode, this.issuer);
+  async fulfill(orderId = null) {
+    return issueNext(this.db, this.mode, this.issuer, orderId);
   }
 
-  async create(body, key, token) {
+  async create(body, key, token, quote = null) {
     const hash = digest(token);
     if (
       !isUuid(key) ||
@@ -94,7 +94,15 @@ export class Checkout {
         packageId,
       ]);
       if (!pkg) throw new HttpError(404, 'Package unavailable.');
-      if (!eligible(pkg.price_cents))
+      if (
+        quote &&
+        (pkg.id !== quote.id ||
+          pkg.price_cents !== quote.cents ||
+          pkg.currency !== quote.currency ||
+          pkg.duration_minutes !== quote.minutes)
+      )
+        throw new HttpError(409, 'Package terms changed. Check the price before continuing.');
+      if (!(this.provider.accepts?.(pkg.price_cents) ?? eligible(pkg.price_cents)))
         throw new HttpError(422, 'EcoCash unavailable for this amount.');
       await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,1))', [phone]);
       if (
@@ -195,14 +203,15 @@ export class Checkout {
       [reference, this.mode],
     );
   }
-  async reconcile() {
+  async reconcile(orderId = null) {
     // Lease a single due payment. No open transaction during provider I/O.
     const order = await one(
       this.db,
       `UPDATE orders SET next_check=now()+interval '90 seconds',checks=checks+1
  WHERE id=(SELECT id FROM orders WHERE mode=$1 AND next_check<=now() AND state='AWAITING_VERIFICATION'
+ AND ($2::uuid IS NULL OR id=$2)
  ORDER BY next_check LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`,
-      [this.mode],
+      [this.mode, orderId],
     );
     if (!order) return false;
     let result;

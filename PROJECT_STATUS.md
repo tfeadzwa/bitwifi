@@ -6,9 +6,9 @@ The Vite frontend for bitwifi.co.zw lists eight standard plans after retirement 
 
 Ruijie Cloud access was approved. On 26 December 2026 the local backend successfully authenticated, discovered the project, read its user groups and synchronized voucher counts. The [operator guide](docs/RUIJIE.md) covers refreshing the snapshot and interpreting plan conflicts. The CLI stores no voucher credentials in the snapshot. No live vouchers have been issued by this backend.
 
-The operator confirmed the quotas are intentional. Matching ignores quota and checks total duration, one device and SSID. Seven of the nine active backend plans match the current snapshot. The three-week and standard 30-day profiles are pending. Refresh with npm run ruijie:sync after configuring them.
+The operator confirmed the quotas are intentional. Matching ignores quota and checks total duration, one device and SSID. Seven of the nine active backend plans match the current snapshot. The one-hour and standard 30-day profiles are pending. The two-hour pass remains hidden from the operator purchase list and the public site. Refresh with npm run ruijie:sync after configuring them.
 
-Automatic generation records the selected profile before payment, queues a single request on independent verification and delivers the assigned code through private retrieval, download and the SMS outbox. The local server runs ruijie-simulated with mock payments and SMS. Live creation is implemented in the adapter and tested with a fake HTTP transport. Live payments and production deployment remain disabled. Ambiguous issuance outcomes require review.
+Automatic generation records the selected profile before payment, queues a single request on independent verification and delivers the assigned code through private retrieval, download and the SMS outbox. The local server runs ruijie-simulated with mock payments and SMS. Live creation is implemented in the adapter and tested with a fake HTTP transport. The isolated [PesePay command](docs/PROVIDERS.md#one-live-ecocash-purchase) permits a single confirmed production payment and live Ruijie issuance from development. Public live checkout, production deployment and real SMS remain disabled. Ambiguous issuance outcomes require review.
 
 ## Local purchase milestone
 
@@ -21,7 +21,7 @@ The project lives in mywork/bitwifi with backend code under backend. Work builds
 
 ## Verification
 
-Current results include 19 general tests and 15 PostgreSQL checks passing, with ESLint and Prettier clean. The automated tests use fake providers. A separate read-only Ruijie check succeeded against the approved EU account. The local two-day demo completed on demand using a simulated voucher, with matching retrieval and download. The OpenAPI and Postman exports include 30 operations.
+Current results include 25 general tests and 16 PostgreSQL checks passing, with ESLint and Prettier clean. The automated tests use fake providers. A separate read-only Ruijie check succeeded against the approved EU account. The local two-day demo completed on demand using a simulated voucher, with matching retrieval and download. The OpenAPI and Postman exports include 30 operations.
 
 ### Historical baseline before catalog changes
 
@@ -29,7 +29,7 @@ Current results include 19 general tests and 15 PostgreSQL checks passing, with 
 
 ## Remaining work
 
-- Payment and SMS adapters were exercised with controlled doubles only. Obtain bitwifi PesePay sandbox keys, validate method limits, callback reachability and actual successful and unsuccessful sandbox transactions. InboxIQ needs separate application credentials and approval before sending any SMS. See [provider notes](docs/PROVIDERS.md).
+- Payment and SMS tests used controlled doubles. The local preflight verified production key formats, public USD limits and six eligible Ruijie plans. Merchant authentication, external callback delivery, actual settlement and live voucher issuance still need the operator test. InboxIQ needs separate application credentials and approval before sending any SMS. See [provider notes](docs/PROVIDERS.md).
 - Only TEST- fixtures are accepted. Inspect an actual Reyee export before designing isolated real stock import and activation or expiry tracking. Low stock appears in inventory. Outbound alerts and expiry reminders are pending.
 - Review unresolved payments manually. Full post-settlement refund and reversal reconciliation, operational review actions, cash entry, exports, lost-token recovery, configurable network limits and application-scoped access remain future work.
-- Await the actual Ruijie portal files and test mobile captive browser behavior. No DNS, deployment, production credentials or network configuration changed. See [operations](docs/OPERATIONS.md).
+- Await the actual Ruijie portal files and test mobile captive browser behavior. Production PesePay credentials are stored locally outside Git. No DNS, deployment or network configuration changed. See [operations](docs/OPERATIONS.md).

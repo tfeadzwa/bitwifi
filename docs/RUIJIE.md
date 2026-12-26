@@ -12,7 +12,7 @@ npm.cmd run db:migrate
 npm.cmd run ruijie:sync
 ```
 
-Only the sync command loads .env.ruijie. Keep this file local and out of Git, frontend builds, Cloudflare variables and support screenshots. Rotate exposed secrets through Ruijie and update the ignored file. The API server and the test runner do not require these credentials.
+The sync and PesePay operator commands load .env.ruijie. Keep this file local and out of Git, frontend builds, Cloudflare variables and support screenshots. Rotate exposed secrets through Ruijie and update the ignored file. The API server and the test runner do not require these credentials.
 
 Tokens stay in memory and are reused for up to 25 minutes. An expired token triggers a single new login and read retry. Transport errors are sanitized because authenticated query strings contain tokens. The local database counts attempts, including failed requests. It caps this client at 40 requests in a rolling second, 4,500 in 24 hours and 60 per run. These limits reserve headroom below the approved 50 per second and 5,000 per day. Other clients using the same account are outside this counter.
 
@@ -33,11 +33,11 @@ GET /api/v1/admin/ruijie does not send requests to Ruijie. Before the first sync
 
 The operator intentionally configures finite quotas. The backend displays them for reference and ignores them when matching profiles. Ruijie still enforces the configured limits. Standard passes require one device, total-duration mode, the exact number of minutes and either no SSID restriction or BIT-WiFi. A unique candidate matches automatically. Resolve ambiguous candidates by setting reyeeGroup to the authentication profile ID through the package admin API. A stale explicit mapping blocks checkout. The six-device family plan cannot fulfill a standard monthly order.
 
-Create single-device profiles for three weeks (30,240 minutes) and 30 days (43,200 minutes). Run the sync command again after changes. No checkout restart is needed to pick up refreshed mappings. Keep the two-hour plan off the public site as configured.
+The latest snapshot matches the three-week pass. Check single-device profiles for one hour (60 minutes) and 30 days (43,200 minutes). Run the sync command again after changes. No checkout restart is needed to pick up refreshed mappings. Keep the two-hour plan off the public site as configured.
 
 ## Automatic generation
 
-The local server supports VOUCHER_MODE=inventory for imported test fixtures and VOUCHER_MODE=ruijie-simulated for on-demand test vouchers using synced profile metadata. Restart the server after changing the mode. Both mock and sandbox payments are restricted to test vouchers. Production configuration remains disabled. No live payment adapter or live SMS transport is provisioned.
+The local server supports VOUCHER_MODE=inventory for imported test fixtures and VOUCHER_MODE=ruijie-simulated for on-demand test vouchers using synced profile metadata. Restart the server after changing the mode. Both mock and sandbox payments are restricted to test vouchers. Only the [one-time operator command](PROVIDERS.md#one-live-ecocash-purchase) pairs PesePay production with real voucher generation. Live SMS stays disabled.
 
 1. Checkout pins the project ID, numeric user group ID, authentication profile ID and duration before initiating payment. Live orders require a snapshot less than 24 hours old from the configured project. Schedule periodic syncs before launch.
 2. Independent verification checks the payment reference, amount, currency, success status and live merchant reference. The same transaction records PAID and queues one issuance per order. A callback only schedules a payment check.
@@ -45,4 +45,4 @@ The local server supports VOUCHER_MODE=inventory for imported test fixtures and 
 4. A single transaction records the unique Ruijie UUID and voucher code and queues the SMS. Retrieve or download the same voucher using the order token. The database holds voucher codes, so restrict database and backup access before production.
 5. A proven pre-submission failure retries after 30, 60 and 120 seconds. Unclear POST outcomes, changed profiles, conflicting receipts and interrupted claims enter REVIEW. Payment remains PAID. Look up the order UUID in Ruijie and compare the profile and creation time before resolving a case. Do not repeat a charge or creation request. Automatic reconciliation of uncertain remote writes is not available.
 
-Before any real sales, provision and validate live payment and SMS adapters separately, protect production secrets, rotate the shared application secret and verify an authorized end-to-end issuance. The current local server cannot generate usable network access.
+Before public sales, verify the operator purchase end to end, validate SMS separately, protect production secrets and rotate shared keys. The current local server cannot generate usable network access.

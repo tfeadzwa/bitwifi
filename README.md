@@ -6,7 +6,7 @@ The [public frontend](frontend/README.md) lives in `frontend/` and builds indepe
 
 The [Ruijie Cloud integration](docs/RUIJIE.md) reads network profiles and voucher counts on demand. Automatic generation runs after verified payment and supports an isolated simulation. The local API serves inventory and issuance reports to authenticated administrators. The Cloudflare frontend never loads the integration credentials.
 
-Local Wi-Fi billing backend for a future Ruijie Cloud captive portal. Express 5, Node.js 24 LTS, native PostgreSQL driver and SQL migrations. The existing portal stays on Ruijie Cloud. Production startup, live payments and live SMS are disabled.
+Local Wi-Fi billing backend for a future Ruijie Cloud captive portal. Express 5, Node.js 24 LTS, native PostgreSQL driver and SQL migrations. The existing portal stays on Ruijie Cloud. The HTTP server blocks production startup, live payments and live SMS. A [separate Windows command](docs/PROVIDERS.md#one-live-ecocash-purchase) allows one manually confirmed production EcoCash purchase from development. It can issue a real Wi-Fi voucher.
 
 ## Run on Windows
 

@@ -95,7 +95,7 @@ async function finish(db, job, result, failure) {
   });
 }
 
-export async function issueNext(db, mode, issuer) {
+export async function issueNext(db, mode, issuer, orderId = null) {
   if (!issuer || issuer.live !== (mode === 'live')) throw Error('Voucher issuer mode mismatch');
   // Commit the claim before crossing the network. Expired claims go to review, never back to queued.
   const job = await one(
@@ -104,8 +104,9 @@ export async function issueNext(db, mode, issuer) {
  WHERE order_id=(SELECT r.order_id FROM ruijie_issuance r JOIN orders o ON o.id=r.order_id
  WHERE r.mode=$1 AND r.state='QUEUED' AND r.due<=now() AND o.state='PAID'
  AND o.paid_at IS NOT NULL AND o.provider_status='SUCCESS' AND o.provider_reference IS NOT NULL
+ AND ($2::uuid IS NULL OR r.order_id=$2)
  ORDER BY r.due LIMIT 1 FOR UPDATE OF r SKIP LOCKED) RETURNING *`,
-    [mode],
+    [mode, orderId],
   );
   if (!job) return false;
   let result;

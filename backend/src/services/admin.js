@@ -44,7 +44,8 @@ const lists = {
   sms: 'SELECT id,order_id,state,kind,attempts,reference,created_at FROM notifications ORDER BY id DESC',
   audit: 'SELECT * FROM audit_log ORDER BY id DESC',
   reports: `SELECT mode,currency,count(*)::int AS orders,count(*) FILTER(WHERE state='PAID')::int AS paid,
- sum(amount_cents) FILTER(WHERE state='PAID') AS simulated_total_cents,
+ sum(amount_cents) FILTER(WHERE state='PAID' AND mode<>'live') AS simulated_total_cents,
+ sum(amount_cents) FILTER(WHERE state='PAID' AND mode='live') AS live_total_cents,
  sum(amount_cents) FILTER(WHERE state='PAID' AND paid_at>=date_trunc('day',now(),'UTC')) AS today_cents,
  sum(amount_cents) FILTER(WHERE state='PAID' AND paid_at>=date_trunc('week',now(),'UTC')) AS week_cents,
  sum(amount_cents) FILTER(WHERE state='PAID' AND paid_at>=date_trunc('month',now(),'UTC')) AS month_cents

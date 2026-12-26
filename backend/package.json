@@ -21,6 +21,8 @@
     "test:pg": "node --env-file=.env --test tests/checkout.pg.js",
     "docs": "node scripts/api-docs.js",
     "ruijie:sync": "node --env-file=.env --env-file=.env.ruijie scripts/ruijie.js",
+    "pesepay:check": "node --env-file=.env scripts/pesepay.js check",
+    "pesepay:live": "node --env-file=.env scripts/pesepay.js live",
     "demo": "node --env-file=.env scripts/demo.js"
   },
   "dependencies": {
