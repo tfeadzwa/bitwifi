@@ -719,6 +719,8 @@ async function detail(kind, id) {
           ["Created", date(o.created_at)],
           ["Verified", date(o.paid_at)],
           ["Voucher", words(o.voucher_status)],
+          ["Voucher SMS", words(o.sms?.state || "NONE")],
+          ["SMS reference", o.sms?.reference || "—"],
           ["Review stage", o.review_stage || "—"],
         ]) +
         (canEdit()

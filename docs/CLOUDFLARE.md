@@ -32,7 +32,11 @@ Use username `admin` with `admin-password.txt` for package management and manual
 
 ## Payments
 
-New purchases are closed via `CHECKOUT_ENABLED=false`. The public site continues to offer WhatsApp and phone contact. The pilot allows retrieval only. The existing captive portal is unchanged. SMS is disabled.
+The public site offers EcoCash USD on eligible packages. Set `CHECKOUT_ENABLED=false` in the edge configuration and deploy to pause new payments while preserving reconciliation, SMS and retrieval. The private pilot allows retrieval only. The captive portal remains separate.
+
+Store `INBOXIQ_USERNAME`, `INBOXIQ_PASSWORD` and `INBOXIQ_API_KEY` as Worker secrets. With these configured, a verified purchase queues a single voucher SMS to the paying wallet as part of issuance. Customer phone numbers and voucher codes stay encrypted in D1. The SMS record contains status and a provider reference. No SMS is queued for the original pilot.
+
+The [InboxIQ single SMS endpoint](https://docs.inboxiq.co.zw/sms/send) acknowledges submission. Check final delivery in InboxIQ SMS History using the reference from payment details. An ambiguous submission enters review. Never resend blindly. The customer can read the voucher in the purchasing tab even if SMS fails.
 
 ## Operator dashboard
 
@@ -42,13 +46,13 @@ Sign in at [admin.bitwifi.co.zw](https://admin.bitwifi.co.zw/) using the corresp
 - Admins can check provider status, reveal an issued voucher, maintain encrypted support notes, refresh Ruijie inventory and edit packages. Revealing a code creates an audit entry. A payment check cannot charge, refund or issue a voucher.
 - Confirm the Ruijie profile before publishing a package. Active, visible packages appear when the live public site reloads. Historical orders keep their original amounts.
 
-The Worker order contract extends the [local example](API.md) with an integer `priceCents` from the displayed quote. Before a public launch, connect a customer confirmation screen and abuse protection, test provider callbacks and failure recovery under load, validate usage limits and monitor unresolved charges. A live purchase requires separate approval. Keep order tokens private and retain the same idempotency key on retries.
+The Worker order contract extends the [local example](API.md) with an integer `priceCents` from the displayed quote. The customer reviews the wallet and amount before submission. Keep order tokens private. Retrieve the status with `GET /api/v1/orders/current` and the original bearer token after a lost response. The website stores the token in session storage for up to one day and clears it on Finish.
 
 - The database claims the order before submission and pins the price, profile and duration. Every purchase checks current limits and the actual Ruijie profile.
 - The production callback is `/api/v1/webhooks/pesepay`. Authentication only permits a status lookup. A callback alone can never mark an order paid. Each minute the scheduled handler checks due work even if the browser closes.
 - Settlement requires PesePay SUCCESS, a matching provider reference, amount and currency. An explicit merchant reference must match the order. If omitted, the exact server-generated reason containing the order UUID and original callback URL must both match.
 - Only a verified payment can claim issuance. A known pre-submission profile lookup failure may retry. An uncertain payment or voucher write is held for manual review. Check the order UUID in both provider dashboards before taking action. Never re-charge or repeat a voucher creation request to resolve uncertainty.
-- The encrypted voucher can be retrieved or downloaded with the order token. Resend is disabled until a live SMS transport is configured. Monitor Worker and D1 limits and retain a tested recovery plan before enabling public sales.
+- The voucher can be retrieved or downloaded with the order token. Public SMS resend is disabled. Monitor Worker limits, D1 usage, SMS credits and review cases.
 
 ## Testing and deployment
 

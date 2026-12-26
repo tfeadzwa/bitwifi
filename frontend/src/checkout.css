@@ -1,0 +1,15 @@
+#plan:not(.buying) .checkout, #plan.buying > :is(h3, h3 ~ *), .resume-order[hidden] { display: none }
+#plan.buying > .checkout { display: block }
+.checkout, .resume-order { margin-top: 1.25rem }
+.checkout label { display: block; font-weight: 650; margin-bottom: .45rem }
+.checkout input, .checkout output {
+  display: block; width: 100%; padding: 1rem; border: 1px solid #bfd3e7;
+  border-radius: 14px; font: inherit; color: var(--ink); background: #f5faff;
+}
+.checkout output { text-align: center; font-size: 1.65rem; font-weight: 750; letter-spacing: .08em; overflow-wrap: anywhere; user-select: all; margin-bottom: .75rem }
+.checkout .btn { width: 100%; margin-top: 1rem; text-decoration: none }
+.checkout .alternative { margin-top: .35rem; color: var(--blue); min-height: 44px; padding-inline: .35rem }
+.checkout small, .checkout a:not(.btn) { display: block; text-align: center; margin-top: .8rem; overflow-wrap: anywhere }
+.checkout small { color: var(--muted) }
+.checkout [role=alert] { color: #a12535 }
+.pass .instant { font-size: .78rem; color: #0757ad; font-weight: 700; grid-column: 1/-1; margin-top: -.6rem }

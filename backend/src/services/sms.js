@@ -1,4 +1,5 @@
 import { one } from '../db/transaction.js';
+import { Buffer } from 'node:buffer';
 
 export function destination(phone) {
   if (typeof phone !== 'string') throw Error('Invalid SMS destination');

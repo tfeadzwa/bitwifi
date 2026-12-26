@@ -14,6 +14,9 @@ const env = {
   BILLING_KEY: secret(),
   PILOT_ACCESS: secret(),
   CHECKOUT_ENABLED: 'true',
+  INBOXIQ_USERNAME: 'mock',
+  INBOXIQ_PASSWORD: secret(),
+  INBOXIQ_API_KEY: secret(),
   PESEPAY_INTEGRATION_KEY: randomUUID(),
   PESEPAY_ENCRYPTION_KEY: secret().slice(0, 32),
   PESEPAY_CURRENCY: 'USD',
@@ -44,6 +47,7 @@ let charges = 0,
   issued = 0,
   scenario = 'success';
 const payments = new Map([['pilot', pilot.id]]);
+const messages = [];
 const script =
   readFileSync('edge/.local/edge-build/worker.js', 'utf8') +
   '\nPilotCheckout.prototype.fetch = async function(){return Response.json(' +
@@ -67,6 +71,18 @@ const mf = new Miniflare(
             path = url.pathname;
           const encrypted = (data) =>
             Response.json({ payload: encryptPayload(data, env.PESEPAY_ENCRYPTION_KEY) });
+          if (url.href === 'https://api.inboxiq.co.zw/api/v1/send-sms') {
+            messages.push({
+              ...(await req.json()),
+              key: req.headers.get('key'),
+              auth: req.headers.get('authorization'),
+            });
+            if (scenario === 'sms-error') return new Response('unknown', { status: 503 });
+            return Response.json({
+              smsReference: 'sample-ref',
+              deliveryStatus: 'QUEUED_FOR_SENDING',
+            });
+          }
           if (path.endsWith('/for-currency'))
             return Response.json([
               {
@@ -164,13 +180,16 @@ async function call(path, auth, data, status = 200, key, method) {
 }
 try {
   const db = await mf.getD1Database('DB', 'billing');
-  const schema = ['0001_billing', '0002_support']
+  const schema = ['0001_billing', '0002_support', '0003_sms']
     .map((n) => readFileSync('edge/migrations/' + n + '.sql', 'utf8'))
     .join('\n');
-  for (const chunk of schema.split(/;\r?\n(?=(?:\s*CREATE|\s*INSERT INTO wifi_packages|\s*$))/)) {
+  for (const chunk of schema.split(
+    /;\r?\n(?=(?:\s*ALTER|\s*CREATE|\s*INSERT INTO wifi_packages|\s*$))/,
+  )) {
     if (chunk.trim()) await db.prepare(chunk.trim()).run();
   }
   assert.equal((await call('packages')).packages.length, 8);
+  assert.equal((await call('packages')).smsEnabled, true);
   await call('admin/orders', null, undefined, 401);
   const login = async (username) =>
     (
@@ -231,6 +250,7 @@ try {
   );
   assert.equal((await call('/pilot/api/status', env.PILOT_ACCESS, {})).code, pilot.code);
   assert.equal((await call('admin/reports', viewer))[0].live_total_cents, 25);
+  assert.equal(messages.length, 0);
   await call('admin/packages/30-minutes', admin, { lowStock: 6 }, 200, null, 'PATCH');
   const order = { packageId: '30-minutes', priceCents: 25, customerPhone: '0781234567' };
   const auth = secret(),
@@ -249,6 +269,24 @@ try {
     throw Error('Order failed to settle');
   }
   assert.equal((await settled(a.id, auth)).voucherStatus, 'ISSUED');
+  async function waitForSms(t, expected) {
+    for (let i = 0; i < 30; i++) {
+      const s = await call('orders/current', t);
+      if (s.smsStatus === expected) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw Error('Missing SMS status ' + expected);
+  }
+  await waitForSms(auth, 'SUBMITTED');
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].destination, '263781234567');
+  assert.ok(
+    messages[0].messageText.includes('SAMPLE1') && messages[0].messageText.includes('USD 0.25'),
+  );
+  assert.ok(messages[0].key === env.INBOXIQ_API_KEY && messages[0].auth.startsWith('Basic '));
+  assert.equal((await call('admin/manage/order/' + a.id, admin)).order.sms.reference, 'sample-ref');
+  await call('orders/current', secret(), undefined, 404);
+  await call('orders/' + a.id + '/voucher/resend', auth, {}, 409);
   assert.equal((await call('orders/' + a.id + '/voucher', auth)).code, 'SAMPLE1');
   await call('orders/' + a.id + '/voucher', secret(), undefined, 404);
   await call('orders', secret(), order, 409, key);
@@ -270,6 +308,15 @@ try {
   assert.equal(profile.history.length, 4);
   assert.equal(profile.order.phone_hash, undefined);
   assert.equal(issued, 2);
+  assert.equal(messages.length, 1);
+  scenario = 'sms-error';
+  const other = secret();
+  const last = await call('orders', other, order, 201, randomUUID());
+  await waitForSms(other, 'REVIEW');
+  assert.equal((await call('orders/' + last.id + '/voucher', other)).code, 'SAMPLE1');
+  assert.equal(messages.length, 2);
+  assert.equal(issued, 3);
+  assert.equal(charges, 5);
   for (const path of [
     'orders',
     'payments',

@@ -18,6 +18,66 @@ const test = base.extend({
   },
 })
 
+test('mobile EcoCash recovers a lost payment response without a second charge', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  const payments = []
+  let paid = false
+  let smsStatus = 'SUBMITTED'
+  const order = { id: '11111111-1111-1111-1111-111111111111', amountCents: 25 }
+  await page.route('**/api/v1/packages', route => route.fulfill({ json: {
+    checkoutEnabled: true, smsEnabled: true,
+    packages: [
+      { id: '30-minutes', name: '30 minutes', priceCents: 25, ecocashUsdEligible: true },
+      { id: '1-hour', name: '1 hour', priceCents: 35, ecocashUsdEligible: false },
+    ]
+  } }))
+  await page.route('**/api/v1/orders**', route => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      payments.push(req)
+      return route.abort()
+    }
+    expect(req.headers().authorization).toBe(payments[0].headers().authorization)
+    const data = req.url().endsWith('/voucher') ? { code: 'SAMPLE1' }
+      : { ...order, state: paid ? 'PAID' : 'AWAITING_VERIFICATION', voucherStatus: paid ? 'ISSUED' : 'WAITING', smsStatus }
+    return route.fulfill({ json: { success: true, data } })
+  })
+  await page.goto('/#plans')
+  await page.getByRole('button', { name: /1 hour/ }).click()
+  await expect(page.locator('#request-plan')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /30 minutes/ }).click()
+  await expect(page.locator('#terms')).toContainText('SMS')
+  await expect(page.locator('#request-plan')).toBeHidden()
+  await page.locator('#wallet').fill('1234')
+  await page.getByText('Review payment').click()
+  await expect(page.locator('.checkout [role=alert]')).toBeVisible()
+  await page.locator('#wallet').fill('+263 78 123 4567')
+  await page.getByText('Review payment').click()
+  await expect(page.locator('#terms')).toContainText('0781234567')
+  expect(payments).toHaveLength(0)
+  await page.getByText('Pay USD $0.25').click()
+  await expect(page.locator('#plan-heading')).toHaveText('Check your payment')
+  expect(payments[0].postDataJSON()).toEqual({ packageId: '30-minutes', priceCents: 25, customerPhone: '0781234567' })
+  expect(payments[0].headers().authorization).toMatch(/^Bearer [a-f0-9]{64}$/)
+  expect(payments[0].headers()['idempotency-key']).toHaveLength(36)
+  await page.getByText('Check status').click()
+  await expect(page.locator('#plan-heading')).toHaveText('Check your phone')
+  paid = true
+  await page.reload()
+  await expect(page.locator('.checkout output')).toHaveText('SAMPLE1')
+  await expect(page.locator('.checkout')).toContainText('submitted for SMS')
+  await page.keyboard.press('Escape')
+  smsStatus = 'REVIEW'
+  await page.getByRole('button', { name: 'View my order' }).click()
+  await expect(page.locator('.checkout output')).toHaveText('SAMPLE1')
+  await expect(page.locator('.checkout')).toContainText('unconfirmed')
+  expect(await page.locator('#plan').evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true)
+  await page.getByText('I saved my code · Finish').click()
+  await expect(page.locator('.resume-order')).toBeHidden()
+  expect(payments).toHaveLength(1)
+})
+
 test('mobile pilot requires review, submits once and recovers a voucher on refresh', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 750 })
   const submissions = []

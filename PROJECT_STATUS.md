@@ -2,6 +2,10 @@
 
 ## Cloudflare Workers and D1
 
+Public checkout on bitwifi.co.zw supports EcoCash USD on packages with a matching Ruijie profile and an eligible price. The Worker verifies payments, issues vouchers, and submits a single InboxIQ SMS to the paying wallet. On-screen recovery is independent of SMS delivery. See [Cloudflare operations](docs/CLOUDFLARE.md).
+
+### Original private pilot
+
 The [operator pilot](docs/PILOT.md) uses the BIT-WiFi site and a dedicated Cloudflare Worker for one private, operator-confirmed EcoCash purchase. It supersedes the terminal workflow for this test. Cloudflare stores the pilot order separately from the local database. No public payment launch or captive portal change is included. Thirteen Chrome tests passed, including review and recovery on mobile. An offline Worker simulation with fake providers verified one payment and one voucher under concurrent requests. The operator paid USD 0.25. Independent status verification and recovery produced one real 30-minute voucher. The [production API](docs/CLOUDFLARE.md) serves the verified sale from D1. The original Durable Object remains a read-only fallback.
 
 ## Ruijie Cloud automatic voucher generation
@@ -33,7 +37,7 @@ Current results include 26 general tests and 16 PostgreSQL checks passing, with 
 
 ## Remaining work
 
-- Payment and SMS tests used controlled doubles. The local preflight verified production key formats, public USD limits and six eligible Ruijie plans. Merchant authentication, settlement and live voucher issuance passed during the private pilot. External callback delivery remains to be verified separately. InboxIQ needs separate application credentials and approval before sending any SMS. See [provider notes](docs/PROVIDERS.md).
+- Merchant authentication, settlement and live voucher issuance passed during the private pilot. Verify live InboxIQ delivery and external callback behaviour during the next operator purchase. Automated tests use simulated providers. See [provider notes](docs/PROVIDERS.md).
 - Only TEST- fixtures are accepted. Inspect an actual Reyee export before designing isolated real stock import and activation or expiry tracking. Low stock appears in inventory. Outbound alerts and expiry reminders are pending.
 - Review unresolved payments manually. Full post-settlement refund and reversal reconciliation, operational review actions, cash entry, exports, lost-token recovery, configurable network limits and application-scoped access remain future work.
 - Await the actual Ruijie portal files and test mobile captive browser behavior. Production PesePay credentials are stored locally outside Git. Cloudflare deployments use encrypted Worker secrets. The original captive portal remains unchanged. See [operations](docs/OPERATIONS.md).

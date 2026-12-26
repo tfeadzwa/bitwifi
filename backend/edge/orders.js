@@ -20,6 +20,7 @@ import { ecocashLimits } from '../src/services/pesepay.js';
 import { matchProfile } from '../src/services/ruijie-policy.js';
 import { NotSubmitted } from '../src/services/ruijie.js';
 import { normalizePhone, isUuid } from '../src/services/orders.js';
+import { sendVoucher, smsEnabled, processMessages } from './sms.js';
 
 export const summary = (o) => ({
   id: o.id,
@@ -29,7 +30,7 @@ export const summary = (o) => ({
   currency: o.currency,
   state: o.state,
   voucherStatus: o.voucher_status,
-  smsStatus: 'DISABLED',
+  smsStatus: o.sms_state || (o.sms_requested ? 'WAITING' : 'DISABLED'),
 });
 const read = (e, id) => first(e, 'SELECT * FROM orders WHERE id=?', id);
 function replay(row, hash, phone, packageId) {
@@ -70,7 +71,7 @@ export async function purchase(req, e, ctx) {
   const [limits, profiles] = await Promise.all([
     ecocashLimits(),
     cloud(e).profiles(e.RUIJIE_GROUP_ID),
-  ]);
+  ]).catch(() => fail(409, 'Unable to confirm plan availability. No payment requested.'));
   const { profile } = matchProfile(p, profiles);
   if (!profile || p.price_cents < limits.min || p.price_cents > limits.max)
     fail(409, 'Package unavailable.');
@@ -85,10 +86,11 @@ export async function purchase(req, e, ctx) {
   const claim = await first(
     e,
     `INSERT INTO orders(id,source,token_hash,idempotency_key,phone_hash,last_four,phone_cipher,
- package_id,minutes,amount_cents,group_id,user_group_id,profile_id,created_at,state,voucher_status,due)
- SELECT ?,'checkout',?,?,?,?,?,id,duration_minutes,price_cents,?,?,?,?, 'SUBMITTING','WAITING',?
+ package_id,minutes,amount_cents,group_id,user_group_id,profile_id,created_at,state,voucher_status,due,sms_requested)
+ SELECT ?,'checkout',?,?,?,?,?,id,duration_minutes,price_cents,?,?,?,?, 'SUBMITTING','WAITING',?,?
  FROM wifi_packages WHERE id=? AND revision=? AND active AND visible
  AND (SELECT count(*) FROM orders WHERE phone_hash=? AND created_at>?)<5
+ AND NOT EXISTS (SELECT 1 FROM orders WHERE phone_hash=? AND created_at>? AND state IN ('SUBMITTING','AWAITING_VERIFICATION'))
  ON CONFLICT DO NOTHING RETURNING id`,
     id,
     hash,
@@ -101,12 +103,19 @@ export async function purchase(req, e, ctx) {
     profile.profileId,
     now,
     now + 120000,
+    +smsEnabled(e),
     p.id,
     p.revision,
     ph,
     now - 300000,
+    ph,
+    now - 300000,
   );
-  if (!claim) return replay(await existing(), hash, ph, p.id);
+  if (!claim) {
+    const prior = await existing();
+    if (!prior) fail(409, 'Check for a recent payment before trying again in five minutes.');
+    return replay(prior, hash, ph, p.id);
+  }
   let ref;
   try {
     const result = await payment.makeEcocashPayment({
@@ -227,7 +236,9 @@ export async function processDue(e, id) {
         "UPDATE orders SET voucher_status='REVIEW',review_stage='issuance',due=NULL WHERE id=? AND voucher_status='SENDING'",
         id,
       );
+    return;
   }
+  await sendVoucher(e, id);
 }
 export async function scheduled(e) {
   const now = Date.now();
@@ -239,6 +250,7 @@ export async function scheduled(e) {
     now,
   );
   await run(e, 'DELETE FROM admin_sessions WHERE expires_at<=?', now);
+  await processMessages(e);
   const rows = await all(e, 'SELECT id FROM orders WHERE due<=? ORDER BY due LIMIT 4', now);
   await Promise.all(rows.map((r) => processDue(e, r.id)));
 }
@@ -260,9 +272,11 @@ export async function signal(req, e, ctx) {
 export async function retrieve(req, e, ctx, id, action) {
   const o = await first(
     e,
-    "SELECT * FROM orders WHERE id=? AND token_hash=? AND source='checkout'",
-    id,
+    `SELECT o.*,n.state AS sms_state FROM orders o LEFT JOIN notifications n ON n.order_id=o.id AND n.kind='PURCHASE'
+    WHERE o.token_hash=? AND o.source='checkout' AND (?='current' OR o.id=?)`,
     token(req),
+    id,
+    id,
   );
   if (!o) fail(404, 'Order unavailable.');
   if (!action || action === 'status') {
@@ -270,7 +284,7 @@ export async function retrieve(req, e, ctx, id, action) {
     return ok(summary(o));
   }
   if (o.state !== 'PAID' || o.voucher_status !== 'ISSUED') fail(409, 'Voucher unavailable.');
-  if (action === 'voucher/resend') fail(503, 'SMS delivery is disabled.');
+  if (action === 'voucher/resend') fail(409, 'Contact support to check your original SMS.');
   const code = unseal(e, o.voucher_cipher, 'voucher:' + id);
   return action === 'voucher'
     ? ok({ code })

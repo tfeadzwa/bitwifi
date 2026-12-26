@@ -106,6 +106,13 @@ export async function management(req, e, path, url, actor) {
     delete order.voucher_cipher;
     delete order.phone_hash;
     delete order.provider_reference;
+    if (kind === 'order') {
+      order.sms = await first(
+        e,
+        "SELECT state,reference,provider_status FROM notifications WHERE order_id=? AND kind='PURCHASE'",
+        id,
+      );
+    }
     return ok({
       order,
       history,

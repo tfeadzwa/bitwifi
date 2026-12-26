@@ -4,6 +4,7 @@ import { pilot } from './legacy.js';
 export { PilotCheckout } from './legacy.js';
 import { admin, snapshot, refresh, adminOrigin } from './admin.js';
 import { purchase, retrieve, scheduled, signal } from './orders.js';
+import { smsEnabled } from './sms.js';
 
 async function route(req, e, ctx) {
   const url = new URL(req.url),
@@ -70,7 +71,7 @@ async function route(req, e, ctx) {
         paymentMode: 'live',
         checkoutEnabled: enabled,
         voucherMode: 'ruijie',
-        smsMode: 'disabled',
+        smsMode: smsEnabled(e) ? 'inboxiq' : 'disabled',
         pollSeconds: 5,
       });
     if (path === 'packages' || path.startsWith('packages/') || path === 'payment-methods') {
@@ -94,7 +95,7 @@ async function route(req, e, ctx) {
         ),
       }));
       if (path === 'packages') {
-        const res = json({ packages });
+        const res = json({ packages, checkoutEnabled: enabled, smsEnabled: smsEnabled(e) });
         res.headers.set('Access-Control-Allow-Origin', 'https://www.bitwifi.co.zw');
         return res;
       }
@@ -120,7 +121,9 @@ async function route(req, e, ctx) {
     return purchase(req, e, ctx);
   }
   const match =
-    /^orders\/([a-f0-9-]{36})(?:\/(status|voucher|voucher\/download|voucher\/resend))?$/.exec(path);
+    /^orders\/(current|[a-f0-9-]{36})(?:\/(status|voucher|voucher\/download|voucher\/resend))?$/.exec(
+      path,
+    );
   if (match && method === (match[2] === 'voucher/resend' ? 'POST' : 'GET'))
     return retrieve(req, e, ctx, match[1], match[2]);
   fail(404, 'Unknown route.');

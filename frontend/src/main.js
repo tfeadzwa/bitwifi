@@ -5,6 +5,7 @@ import {
   Timer, Clock3, Sun, SunMoon, CalendarDays, CalendarRange, Wallet
 } from 'lucide'
 import { playWelcome, prepareCelebration, setupChatbot } from './motion.js'
+import { setupCheckout } from './checkout.js'
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const welcome = playWelcome(reduceMotion)
@@ -24,16 +25,20 @@ const previewPlans = [
 ]
 
 async function catalog() {
-  if (!['bitwifi.co.zw', 'www.bitwifi.co.zw'].includes(location.hostname)) return previewPlans
+  const publicSite = ['bitwifi.co.zw', 'www.bitwifi.co.zw'].includes(location.hostname)
+  const url = publicSite ? 'https://bitwifi.co.zw/api/v1/packages' : '/api/v1/packages'
   try {
-    const res = await fetch('https://bitwifi.co.zw/api/v1/packages', { signal: AbortSignal.timeout(6000) })
+    const res = await fetch(url, { signal: AbortSignal.timeout(6000), cache: 'no-store' })
     if (!res.ok) throw Error()
     const data = await res.json()
     return data.packages.map(p => ({
+      id: p.id, instant: data.checkoutEnabled === true && p.ecocashUsdEligible === true,
+      sms: data.smsEnabled === true,
       time: p.name, cents: p.priceCents, minutes: p.durationMinutes,
       icon: previewPlans.find(item => item.time === p.name)?.icon || 'timer'
     }))
   } catch {
+    if (!publicSite) return previewPlans
     document.querySelector('#plans .section-heading p:last-child').textContent =
       'Prices are temporarily unavailable. Contact BIT-WiFi for a voucher.'
     return []
@@ -44,10 +49,13 @@ const price = cents => '$' + (cents / 100).toFixed(2)
 const plan = document.querySelector('#plan')
 const whatsapp = document.querySelector('#whatsapp').href
 const family = document.querySelector('#passes .family')
-if (location.pathname === '/pilot/') {
+const pilot = location.pathname === '/pilot/'
+const checkout = pilot ? null : setupCheckout(plan)
+if (pilot) {
   import('./pilot.js').then(({ startPilot }) => startPilot(plan, plans))
 }
-for (const { time, cents, icon } of plans) {
+for (const offer of plans) {
+  const { time, cents, icon } = offer
   const card = document.createElement('article')
   card.dataset.reveal = ''
   card.innerHTML = `
@@ -57,16 +65,35 @@ for (const { time, cents, icon } of plans) {
       <i data-lucide="arrow-up-right"></i>
     </button>`
   card.querySelector('.pass-name').append(time)
+  if (checkout && offer.instant) {
+    const badge = document.createElement('span')
+    badge.className = 'instant'
+    badge.textContent = 'Pay with EcoCash'
+    card.querySelector('button').append(badge)
+  }
   card.querySelector('button').addEventListener('click', () => {
+    if (plan.open) return
     plan.querySelector('h2').textContent = time + ' · ' + price(cents)
     plan.querySelector('#terms').textContent = 'Unlimited data for ' +
       (time === '1 month' ? '30 days' : time) + ' at a BIT-WiFi hotspot. Price in USD.'
     const request = new URL(whatsapp)
     request.searchParams.set('text', `Hi Tafadzwa, can I get a BIT-WiFi voucher for ${time} (${price(cents)} USD)?`)
     plan.querySelector('#request-plan').href = request.href
+    if (checkout && offer.instant) {
+      if (location.hostname === 'www.bitwifi.co.zw') {
+        location.assign('https://bitwifi.co.zw/?plan=' + encodeURIComponent(offer.id) + '#plans')
+        return
+      }
+      return checkout(offer)
+    }
     plan.showModal()
   })
   family.before(card)
+  if (location.hostname === 'bitwifi.co.zw' && checkout && offer.instant &&
+      new URLSearchParams(location.search).get('plan') === offer.id) {
+    history.replaceState(null, '', '/#plans')
+    card.querySelector('button').click()
+  }
 }
 
 createIcons({
@@ -80,6 +107,10 @@ const header = document.querySelector('header')
 const toggle = document.querySelector('#toggle')
 const links = [...document.querySelectorAll('nav a')]
 const sections = links.map(link => document.querySelector(link.hash))
+// The live catalogue can finish loading after the browser first jumps to a section.
+if (!plan.open && ['#faq', '#how', '#about', '#contact'].includes(location.hash)) {
+  document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' })
+}
 function menu(open) {
   header.classList.toggle('open', open)
   toggle.setAttribute('aria-expanded', String(open))
