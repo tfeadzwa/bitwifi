@@ -225,6 +225,47 @@ test('forgotten voucher recovery takes only the original number and never shows 
   expect(await page.locator('#plan').evaluate(d=>d.scrollWidth<=d.clientWidth)).toBe(true)
 })
 
+test('private SMS link opens once on demand, then downloads offline without a payment', async ({page})=>{
+  const key='A1_3-a'+'B'.repeat(16)
+  const ticket='BIT-WiFi voucher: PRIVATE1'
+  const id='22222222-2222-2222-2222-222222222222'
+  const calls=[]
+  await page.setViewportSize({width:360,height:740})
+  await page.route('**/api/v1/**',route=>{
+    const req=route.request()
+    if(req.url().endsWith('/packages'))return route.fulfill({json:{packages:[]}})
+    calls.push(req)
+    if(calls.length>1)return route.fulfill({status:410,json:{success:false}})
+    return route.fulfill({json:{success:true,data:{code:'PRIVATE1',duration:'30 min',amountCents:25,id,ticket}}})
+  })
+  await page.goto('/#v='+key)
+  const view=page.getByRole('button',{name:'View voucher'})
+  await expect(view).toBeVisible()
+  expect(page.url()).not.toContain(key)
+  expect(calls).toHaveLength(0)
+  await view.click()
+  await expect(page.locator('.checkout output')).toHaveText('PRIVATE1')
+  expect(calls).toHaveLength(1)
+  expect(calls[0].url()).toMatch(/\/api\/v1\/vouchers\/view$/)
+  expect(calls[0].postDataJSON()).toEqual({key})
+  expect(await page.evaluate(()=>JSON.stringify(sessionStorage)+JSON.stringify(localStorage))).not.toContain(key)
+  if(process.env.CHECKOUT_PREVIEW) await page.screenshot({path:'../backend/.local/recovered-phone.png',animations:'disabled'})
+  await page.context().setOffline(true)
+  const saved=page.waitForEvent('download')
+  await page.getByRole('button',{name:'Download voucher'}).click()
+  const file=await saved
+  expect(readFileSync(await file.path(),'utf8')).toBe(ticket)
+  await page.context().setOffline(false)
+  await page.getByText('I saved my code · Finish').click()
+  await page.goto('/#v='+key)
+  await view.click()
+  await expect(page.locator('#plan-heading')).toHaveText('Link unavailable')
+  await expect(page.locator('.checkout output')).toHaveCount(0)
+  await page.locator('.checkout').getByText('Recover my voucher').click()
+  await expect(page.locator('#recover-phone')).toBeVisible()
+  expect(calls).toHaveLength(2)
+})
+
 test('mobile pilot requires review, submits once and recovers a voucher on refresh', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 750 })
   const submissions = []

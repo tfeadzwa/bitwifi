@@ -9,11 +9,17 @@ test('purchase and recovery fit one SMS even with the longest voucher', () => {
   for (const kind of ['PURCHASE', 'RECOVERY']) {
     for (const minutes of [30, 60, 1440, 30240, 999999, 1000000]) {
       const code = 'X'.repeat(48);
-      const text = voucherSms({ id: 'abcd1234-1234', minutes, amount_cents: 1000000 }, code, kind);
-      assert.match(text, /^[a-zA-Z0-9 .,:_-]{1,160}$/);
-      assert.ok(
-        text.includes(code) && text.includes('Order abcd1234') && text.includes('Join BIT-WiFi'),
+      const key = 'a-Z_12' + 'x'.repeat(16);
+      const text = voucherSms(
+        { id: 'abcd1234-1234', minutes, amount_cents: 1000000 },
+        code,
+        kind,
+        key,
       );
+      assert.match(text, /^[a-zA-Z0-9 .,:_()/#=-]{1,160}$/);
+      assert.ok(text.includes(code));
+      if (kind === 'RECOVERY') assert.ok(text.endsWith('https://bitwifi.co.zw/#v=' + key));
+      else assert.ok(text.includes('Order abcd1234') && text.includes('Join BIT-WiFi'));
     }
   }
 });

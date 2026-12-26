@@ -4,11 +4,15 @@ export function duration(minutes) {
   return minutes + ' min';
 }
 
-export function voucherSms(order, code, kind) {
-  const payment =
-    kind === 'RECOVERY'
-      ? 'Copy, no new payment'
-      : 'Paid USD ' + (order.amount_cents / 100).toFixed(2);
+export function voucherSms(order, code, kind, key) {
+  if (kind === 'RECOVERY') {
+    if (!/^[A-Za-z0-9_-]{22}$/.test(key)) throw Error('Missing recovery key');
+    const text = `BIT-WiFi ${duration(order.minutes)}. Voucher: ${code}. `;
+    const details = `Order ${order.id.slice(0, 8)}. Copy, no new payment. `;
+    const link = 'View once (10 min): https://bitwifi.co.zw/#v=' + key;
+    return text + (text.length + details.length + link.length <= 160 ? details : '') + link;
+  }
+  const payment = 'Paid USD ' + (order.amount_cents / 100).toFixed(2);
   const text = `BIT-WiFi: ${duration(order.minutes)}. ${payment}. Order ${order.id.slice(0, 8)}. Voucher: ${code}. Join BIT-WiFi and enter code.`;
   const help = ' Help: 0783948647';
   return text.length + help.length <= 160 ? text + help : text;

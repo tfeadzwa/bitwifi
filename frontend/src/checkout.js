@@ -29,7 +29,7 @@ const failureText = {
   CLOSED_PERIOD_ELAPSED: 'The payment window expired.',
 }
 
-export function setupCheckout(dialog) {
+export function setupCheckout(dialog, viewFragment = '') {
   const heading = dialog.querySelector('h2')
   const terms = dialog.querySelector('#terms')
   const badge = document.createElement('div')
@@ -363,6 +363,51 @@ export function setupCheckout(dialog) {
     link.remove()
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   }
+  function displayVoucher({ code, ticket, duration, id, amountCents, smsStatus }, active) {
+    screen(
+      'Your Wi-Fi voucher',
+      (duration ? duration + ' · ' + amount(amountCents) + ' paid. ' : '') +
+        'Join BIT-WiFi and enter this code on the sign-in page. Keep it private. Ignore further payment prompts for this order.',
+      CircleCheck,
+      'complete',
+    )
+    const output = document.createElement('output')
+    output.textContent = code
+    const sms = document.createElement('p')
+    sms.setAttribute('role', 'status')
+    content.append(output, sms)
+    if (active) showSmsStatus(sms, id, smsStatus, active)
+    else sms.textContent = 'This link has been used. Download your voucher before closing.'
+    const download = button('Download voucher', () => {
+      try {
+        downloadVoucher(
+          ticket ||
+            'BIT-WiFi voucher: ' +
+              code +
+              '\nOrder: ' +
+              id +
+              '\nJoin BIT-WiFi and enter this code on the sign-in page.',
+          id,
+        )
+      } catch {
+        download.textContent = 'Download unavailable. Copy below.'
+      }
+    })
+    download.prepend(createElement(Download))
+    button(
+      'Copy voucher',
+      async (e) => {
+        try {
+          await navigator.clipboard.writeText(code)
+          e.target.textContent = 'Copied'
+        } catch {
+          e.target.textContent = 'Select the code to copy'
+        }
+      },
+      true,
+    )
+    button('I saved my code · Finish', active ? finish : () => dialog.close(), true)
+  }
   async function check(data, manual = false) {
     if (checking || !token || !dialog.open) return
     checking = true
@@ -386,48 +431,10 @@ export function setupCheckout(dialog) {
       if (state === 'PAID' && voucherStatus === 'ISSUED') {
         const { code, ticket, duration } = await request('/' + id + '/voucher')
         if (!active()) return
-        screen(
-          'Your Wi-Fi voucher',
-          (duration ? duration + ' · ' + amount(order.amountCents) + ' paid. ' : '') +
-            'Join BIT-WiFi and enter this code on the sign-in page. Keep it private. Ignore further payment prompts for this order.',
-          CircleCheck,
-          'complete',
+        displayVoucher(
+          { code, ticket, duration, id, amountCents: order.amountCents, smsStatus },
+          active,
         )
-        const output = document.createElement('output')
-        output.textContent = code
-        const sms = document.createElement('p')
-        sms.setAttribute('role', 'status')
-        content.append(output, sms)
-        showSmsStatus(sms, id, smsStatus, active)
-        const download = button('Download voucher', () => {
-          try {
-            downloadVoucher(
-              ticket ||
-                'BIT-WiFi voucher: ' +
-                  code +
-                  '\nOrder: ' +
-                  id +
-                  '\nJoin BIT-WiFi and enter this code on the sign-in page.',
-              id,
-            )
-          } catch {
-            download.textContent = 'Download unavailable. Copy below.'
-          }
-        })
-        download.prepend(createElement(Download))
-        button(
-          'Copy voucher',
-          async (e) => {
-            try {
-              await navigator.clipboard.writeText(code)
-              e.target.textContent = 'Copied'
-            } catch {
-              e.target.textContent = 'Select the code to copy'
-            }
-          },
-          true,
-        )
-        button('I saved my code · Finish', finish, true)
       } else if (state === 'FAILED') {
         screen(
           'Payment unsuccessful',
@@ -507,6 +514,8 @@ export function setupCheckout(dialog) {
   }
   open.onclick = resume
   dialog.addEventListener('close', () => {
+    // A second SMS link can reopen the dialog before the previous close event fires.
+    if (dialog.open) return
     clearTimeout(timer)
     clearInterval(clock)
     checking = false
@@ -565,7 +574,7 @@ export function setupCheckout(dialog) {
           'Check your messages',
           'If we find an eligible voucher for the number ending in ' +
             customerPhone.slice(-4) +
-            ', we request SMS delivery right away. The original expiry still applies.',
+            ', we’ll text the code and a private link. Open the link within 10 minutes to view and download your voucher.',
           MessageSquareText,
           'complete',
         )
@@ -597,7 +606,66 @@ export function setupCheckout(dialog) {
     e.preventDefault()
     recovery()
   }
-  if (location.hash === '#recover') {
+  function showRecoveryLink(fragment) {
+    clearTimeout(timer)
+    checking = false
+    const current = ++version
+    const key = fragment.slice(3)
+    const unavailable = () => {
+      screen(
+        'Link unavailable',
+        'This link may have expired or already been used. Use the code in your SMS or request another copy.',
+        Clock3,
+        'slow',
+      )
+      button('Recover my voucher', recovery)
+      support(null, true)
+    }
+    if (!/^[A-Za-z0-9_-]{22}$/.test(key)) return unavailable()
+    screen(
+      'Your private voucher',
+      'Open this link once within 10 minutes of the SMS. You can then copy your code or download a receipt. No payment needed.',
+      Ticket,
+    )
+    const show = button('View voucher', async () => {
+      if (show.disabled) return
+      show.disabled = true
+      show.textContent = 'Opening voucher…'
+      try {
+        const response = await fetch('/api/v1/vouchers/view', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ key }),
+          signal: AbortSignal.timeout(12000),
+          cache: 'no-store',
+          redirect: 'error',
+        })
+        if (current !== version || !dialog.open) return
+        if (response.status === 410) return unavailable()
+        if (!response.ok) throw Error()
+        const result = await response.json()
+        if (!result.data?.code || !result.data?.ticket) throw Error()
+        if (current !== version || !dialog.open) return
+        displayVoucher(result.data)
+        support(result.data.id)
+      } catch {
+        if (current !== version || !dialog.open) return
+        terms.textContent =
+          'We couldn’t open your voucher. Check your connection and try again, or use the code in your SMS.'
+        show.textContent = 'Try again'
+        show.disabled = false
+      }
+    })
+    support(null, true)
+  }
+  window.addEventListener('hashchange', () => {
+    if (!location.hash.startsWith('#v=')) return
+    const fragment = location.hash
+    history.replaceState(null, '', '/#plans')
+    showRecoveryLink(fragment)
+  })
+  if (viewFragment) showRecoveryLink(viewFragment)
+  else if (location.hash === '#recover') {
     history.replaceState(null, '', '/#plans')
     recovery()
   } else if (token) resume()

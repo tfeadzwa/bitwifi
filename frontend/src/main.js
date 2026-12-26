@@ -12,6 +12,10 @@ const welcome = playWelcome(reduceMotion)
 const celebrate = prepareCelebration(reduceMotion, welcome)
 setupChatbot(reduceMotion)
 
+// Remove the SMS credential from history before loading the catalogue.
+const viewFragment = location.hash.startsWith('#v=') ? location.hash : ''
+if (viewFragment) history.replaceState(null, '', '/#plans')
+
 // Local preview catalogue. The deployed site reads visible packages from D1.
 const previewPlans = [
   { time: '30 minutes', cents: 25, icon: 'timer' },
@@ -50,7 +54,7 @@ const plan = document.querySelector('#plan')
 const whatsapp = document.querySelector('#whatsapp').href
 const family = document.querySelector('#passes .family')
 const pilot = location.pathname === '/pilot/'
-const checkout = pilot ? null : setupCheckout(plan)
+const checkout = pilot ? null : setupCheckout(plan, viewFragment)
 if (pilot) {
   import('./pilot.js').then(({ startPilot }) => startPilot(plan, plans))
 }

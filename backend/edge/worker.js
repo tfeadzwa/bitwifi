@@ -5,6 +5,7 @@ export { PilotCheckout } from './legacy.js';
 import { admin, snapshot, refresh, adminOrigin } from './admin.js';
 import { purchase, retrieve, scheduled, signal } from './orders.js';
 import { smsEnabled, recoverVoucher } from './sms.js';
+import { redeemRecovery } from './recovery.js';
 
 async function route(req, e, ctx) {
   const url = new URL(req.url),
@@ -60,6 +61,10 @@ async function route(req, e, ctx) {
     return admin(req, e, path.slice(6), url);
   }
   const enabled = e.CHECKOUT_ENABLED === 'true';
+  if (path === 'vouchers/view' && method === 'POST') {
+    if (req.headers.get('origin') !== origin) fail(403, 'Origin denied.');
+    return redeemRecovery(req, e);
+  }
   if (path === 'vouchers/recover' && method === 'POST') {
     if (req.headers.get('origin') !== origin) fail(403, 'Origin denied.');
     if (!(await e.RECOVERY_LIMIT.limit({ key })).success) fail(429, 'Please wait a minute.');

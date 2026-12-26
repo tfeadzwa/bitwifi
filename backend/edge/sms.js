@@ -2,7 +2,7 @@ import { InboxIQ } from '../src/services/sms.js';
 import { first, run, all, unseal, phoneHash, body, fail, ok } from './shared.js';
 import { normalizePhone } from '../src/services/orders.js';
 import { voucherSms } from './voucher.js';
-import { selectRecovery } from './recovery.js';
+import { recoveryKey, selectRecovery } from './recovery.js';
 
 export const smsEnabled = (e) =>
   [e.INBOXIQ_USERNAME, e.INBOXIQ_PASSWORD, e.INBOXIQ_API_KEY].every(
@@ -30,7 +30,7 @@ export async function recoverVoucher(req, e, ctx) {
     e,
     `INSERT INTO notifications(order_id,kind,state,created_at)
     SELECT latest.id,'RECOVERY','QUEUED',? FROM (
-    SELECT o.id FROM orders o WHERE o.phone_hash=? AND o.source='checkout' AND o.sms_requested=1
+    SELECT o.id FROM orders o WHERE o.phone_hash=? AND o.phone_cipher IS NOT NULL AND o.sms_requested=1
     AND o.state='PAID' AND o.voucher_status='ISSUED' AND o.issued_at>=?
     ORDER BY o.issued_at DESC,o.id DESC LIMIT 1) latest
     WHERE NOT EXISTS (SELECT 1 FROM notifications n WHERE n.order_id=latest.id
@@ -75,12 +75,14 @@ export async function sendVoucher(e, id, notificationId = null) {
     }
     const order = await first(
       e,
-      "SELECT id,phone_cipher,voucher_cipher,amount_cents,minutes FROM orders WHERE id=? AND source='checkout' AND sms_requested=1 AND state='PAID' AND voucher_status='ISSUED'",
+      "SELECT id,phone_cipher,voucher_cipher,amount_cents,minutes FROM orders WHERE id=? AND (source='checkout' OR ?='RECOVERY') AND phone_hash IS NOT NULL AND sms_requested=1 AND state='PAID' AND voucher_status='ISSUED'",
       id,
+      claimed.kind,
     );
     const phone = unseal(e, order.phone_cipher, 'phone:' + id);
     const code = unseal(e, order.voucher_cipher, 'voucher:' + id);
-    const text = voucherSms(order, code, claimed.kind);
+    const key = claimed.kind === 'RECOVERY' ? await recoveryKey(e, id) : null;
+    const text = voucherSms(order, code, claimed.kind, key);
     const sender = new InboxIQ({
       username: e.INBOXIQ_USERNAME,
       password: e.INBOXIQ_PASSWORD,

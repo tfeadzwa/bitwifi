@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { phoneHash, seal } from './shared.js';
 import { encryptPayload, decryptPayload } from '../src/services/pesepay.js';
 const { Miniflare, Response, convertV4MiniflareOptions } = createRequire(
   process.env.WRANGLER_PACKAGE || import.meta.url,
@@ -207,6 +208,7 @@ try {
     '0004_recovery',
     '0005_payment_retries',
     '0006_voucher_recovery',
+    '0007_recovery_links',
   ]
     .map((n) => readFileSync('edge/migrations/' + n + '.sql', 'utf8'))
     .join('\n');
@@ -427,14 +429,14 @@ try {
   assert.deepEqual([charges, issued], before);
   await call('vouchers/recover', null, { customerPhone: order.customerPhone }, 429);
   // A new IP still shares the wallet cooldown and three-per-day allowance.
-  async function anotherCopy() {
+  async function anotherCopy(customerPhone = order.customerPhone, ip = '192.0.2.14') {
     await db
       .prepare("UPDATE notifications SET created_at=created_at-61000 WHERE kind='RECOVERY'")
       .run();
     const res = await mf.dispatchFetch(origin + '/api/v1/vouchers/recover', {
       method: 'POST',
-      headers: { origin, 'content-type': 'application/json', 'CF-Connecting-IP': '192.0.2.14' },
-      body: JSON.stringify({ customerPhone: order.customerPhone }),
+      headers: { origin, 'content-type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({ customerPhone }),
     });
     assert.equal(res.status, 202);
     assert.deepEqual((await res.json()).data, unknown);
@@ -470,6 +472,50 @@ try {
   assert.equal(messages.length, 5);
   assert.deepEqual([charges, issued], before);
   scenario = 'success';
+  const viewKey = (message) => message.messageText.match(/#v=([A-Za-z0-9_-]{22})$/)[1];
+  const view = (key, status = 200) => call('vouchers/view', null, { key }, status);
+  await view('bad', 410);
+  await view(viewKey(messages[2]), 410); // newer voucher has since expired
+  await db.prepare('UPDATE recovery_links SET expires_at=1').run();
+  await view(viewKey(messages[3]), 410);
+  // The operator links the original paid pilot. Its purchase SMS remains disabled.
+  const originalPhone = '0782345678';
+  await db
+    .prepare(
+      "UPDATE orders SET phone_hash=?,phone_cipher=?,last_four=?,sms_requested=1,issued_at=? WHERE source='pilot'",
+    )
+    .bind(
+      phoneHash(env, originalPhone),
+      seal(env, originalPhone, 'phone:' + pilot.id),
+      originalPhone.slice(-4),
+      Date.now(),
+    )
+    .run();
+  issuedVouchers.push({
+    uuid: pilot.voucherId,
+    voucherCode: pilot.code,
+    profileId: pilot.profile_id,
+    phone: originalPhone,
+    status: 1,
+  });
+  const recovered = await anotherCopy(originalPhone, '192.0.2.15');
+  assert.equal(recovered.order_id, pilot.id);
+  assert.equal(recovered.state, 'SUBMITTED');
+  assert.equal(messages.length, 6);
+  assert.equal(messages.at(-1).destination, '263782345678');
+  assert.ok(messages.at(-1).messageText.includes(pilot.code));
+  const keyFromSms = viewKey(messages.at(-1));
+  const opens = await Promise.all([view(keyFromSms, [200, 410]), view(keyFromSms, [200, 410])]);
+  const opened = opens.filter((r) => r.code === pilot.code);
+  assert.equal(opened.length, 1);
+  assert.ok(opened[0].ticket.includes(pilot.id) && opened[0].ticket.includes(pilot.code));
+  assert.ok(
+    !JSON.stringify(opened).includes(originalPhone) &&
+      !JSON.stringify(opened).includes(env.PILOT_ACCESS),
+  );
+  await view(keyFromSms, 410);
+  assert.deepEqual([charges, issued], before);
+  assert.equal((await call('/pilot/api/status', env.PILOT_ACCESS, {})).code, pilot.code);
   async function pendingOrder(customerPhone) {
     scenario = 'PROCESSING';
     const access = secret();

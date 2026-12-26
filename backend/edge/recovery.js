@@ -1,6 +1,55 @@
 import { CloudUnavailable } from '../src/services/ruijie.js';
 import { normalizePhone } from '../src/services/orders.js';
-import { all, cloud, first, statement, unseal } from './shared.js';
+import { randomBytes } from 'node:crypto';
+import { all, body, cloud, digest, fail, first, ok, run, statement, unseal } from './shared.js';
+import { duration, voucherTicket } from './voucher.js';
+
+// Only the SMS recipient gets this credential. Keep the order access token private.
+export async function recoveryKey(e, id) {
+  const key = randomBytes(16).toString('base64url');
+  await run(
+    e,
+    'INSERT INTO recovery_links(token_hash,order_id,expires_at) VALUES(?,?,?)',
+    digest(key),
+    id,
+    Date.now() + 600000,
+  );
+  return key;
+}
+
+export async function redeemRecovery(req, e) {
+  const { key } = await body(req);
+  const invalid = () => fail(410, 'Request a new voucher link.');
+  if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(key)) invalid();
+  const now = Date.now();
+  // Consume atomically so simultaneous opens cannot both reveal the voucher.
+  const link = await first(
+    e,
+    'DELETE FROM recovery_links WHERE token_hash=? AND expires_at>? RETURNING order_id',
+    digest(key),
+    now,
+  );
+  if (!link) invalid();
+  const row = await first(
+    e,
+    `SELECT id,voucher_cipher,minutes,amount_cents,issued_at FROM orders
+    WHERE id=? AND state='PAID' AND voucher_status='ISSUED' AND sms_requested=1
+    AND phone_hash IS NOT NULL AND phone_cipher IS NOT NULL AND issued_at IS NOT NULL
+    AND (recovery_state IS NULL OR recovery_state='USABLE')
+    AND (recovery_expiry IS NULL OR recovery_expiry>?)`,
+    link.order_id,
+    now,
+  );
+  if (!row) invalid();
+  const code = unseal(e, row.voucher_cipher, 'voucher:' + row.id);
+  return ok({
+    id: row.id,
+    code,
+    duration: duration(row.minutes),
+    amountCents: row.amount_cents,
+    ticket: voucherTicket(row, code),
+  });
+}
 
 // D1 owns the payment, delivery address and code. A Ruijie record may only
 // confirm or disqualify that exact voucher, never supply a new recipient.
@@ -38,7 +87,7 @@ export async function selectRecovery(e, id, jobId) {
     e,
     `SELECT id,phone_cipher,voucher_cipher,profile_id,voucher_id,recovery_state,recovery_expiry
     FROM orders WHERE phone_hash=(SELECT phone_hash FROM orders WHERE id=?)
-    AND group_id=? AND source='checkout' AND sms_requested=1 AND state='PAID'
+    AND group_id=? AND phone_cipher IS NOT NULL AND sms_requested=1 AND state='PAID'
     AND voucher_status='ISSUED' AND issued_at>=? AND issued_at<=
       (SELECT issued_at FROM orders WHERE id=?)
     ORDER BY issued_at DESC,id DESC`,
