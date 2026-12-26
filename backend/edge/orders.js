@@ -340,6 +340,7 @@ export async function scheduled(e) {
   );
   await run(e, 'DELETE FROM admin_sessions WHERE expires_at<=?', now);
   await run(e, 'DELETE FROM recovery_links WHERE expires_at<=?', now);
+  await run(e, 'DELETE FROM recovery_unmatched_requests WHERE created_at<=?', now - 86400000);
   await processMessages(e);
   const rows = await all(e, 'SELECT id FROM orders WHERE due<=? ORDER BY due LIMIT 4', now);
   await Promise.all(rows.map((r) => processDue(e, r.id)));

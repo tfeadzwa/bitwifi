@@ -551,6 +551,73 @@ export function setupCheckout(dialog, viewFragment = '') {
     const input = content.querySelector('input')
     const warning = content.querySelector('[role=alert]')
     const sendLabel = 'Send voucher by SMS'
+    const defaultTerms = terms.textContent
+    const panel = document.createElement('div')
+    panel.className = 'sms-wait'
+    panel.hidden = true
+    panel.setAttribute('role', 'status')
+    content.append(panel)
+    let limit
+    function updateWait() {
+      clearInterval(clock)
+      const applies = limit && (limit.network || limit.phone === normalize(input.value))
+      const remaining = () => Math.max(0, Math.ceil((limit.until - Date.now()) / 1000))
+      const waiting = applies && remaining() > 0
+      panel.hidden = !waiting
+      note.hidden = waiting
+      send.disabled = waiting
+      if (!waiting) {
+        heading.textContent = 'Recover my voucher'
+        terms.textContent = defaultTerms
+        badge.className = 'checkout-badge'
+        badge.replaceChildren(createElement(MessageSquareText))
+        send.textContent = sendLabel
+        if (applies) {
+          limit = null
+          panel.textContent = 'You can request another SMS now.'
+          panel.hidden = false
+          panel.classList.add('ready')
+        }
+        return
+      }
+      heading.textContent = limit.reason === 'DAILY' ? 'SMS limit reached' : 'Please wait'
+      badge.className = 'checkout-badge slow'
+      badge.replaceChildren(createElement(Clock3))
+      terms.textContent = {
+        DAILY: 'You can request your voucher by SMS up to 3 times in 24 hours.',
+        COOLDOWN: 'Please wait one minute between voucher requests.',
+        PENDING: 'An SMS is already being processed. Check your inbox before trying again.',
+        NETWORK: 'Too many requests from this network. Please wait before trying again.',
+      }[limit.reason]
+      panel.classList.remove('ready')
+      const date = document.createElement('strong')
+      date.textContent = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Africa/Harare',
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      }).format(Math.ceil(limit.retryAt / 1000) * 1000)
+      panel.replaceChildren('Next request (Zimbabwe time)', date)
+      const tick = () => {
+        const seconds = remaining()
+        if (!seconds) return updateWait()
+        const h = Math.floor(seconds / 3600),
+          m = Math.floor(seconds / 60) % 60,
+          s = seconds % 60
+        send.textContent =
+          'Try again in ' + (h ? h + 'h ' : '') + (h || m ? m + 'm ' : '') + s + 's'
+      }
+      tick()
+      if (limit) clock = setInterval(tick, 1000)
+    }
+    input.addEventListener('input', () => {
+      warning.textContent = ''
+      if (limit) updateWait()
+      else panel.hidden = true
+    })
     const send = button(sendLabel, async () => {
       if (send.disabled) return
       const customerPhone = normalize(input.value)
@@ -563,6 +630,7 @@ export function setupCheckout(dialog, viewFragment = '') {
       send.disabled = true
       input.disabled = true
       send.textContent = 'Requesting SMS…'
+      panel.hidden = true
       warning.textContent = ''
       try {
         const res = await fetch('/api/v1/vouchers/recover', {
@@ -575,7 +643,22 @@ export function setupCheckout(dialog, viewFragment = '') {
         })
         if (current !== version || !dialog.open) return
         if (res.status === 429) {
-          warning.textContent = 'Too many requests. Please wait a minute.'
+          const info = await res.json().catch(() => ({}))
+          if (current !== version || !dialog.open) return
+          const seconds = Number(res.headers.get('Retry-After')) || info?.retryAfter || 60
+          const reason = ['DAILY', 'COOLDOWN', 'PENDING'].includes(info?.reason)
+            ? info.reason
+            : 'NETWORK'
+          const until = Date.now() + seconds * 1000
+          limit = {
+            phone: customerPhone,
+            reason,
+            network: reason === 'NETWORK',
+            until,
+            retryAt: info?.retryAt || until,
+          }
+          updateWait()
+          dialog.scrollTop = 0
           return
         }
         if (!res.ok || !(await res.json()).data?.accepted) throw Error()
@@ -595,16 +678,18 @@ export function setupCheckout(dialog, viewFragment = '') {
         warning.textContent =
           'We couldn’t confirm the SMS request. Check your SMS inbox or contact BIT-WiFi below.'
       } finally {
-        send.disabled = false
         input.disabled = false
-        send.textContent = sendLabel
+        if (panel.hidden) {
+          send.disabled = false
+          send.textContent = sendLabel
+        }
       }
     })
     input.onkeydown = (e) => {
       if (e.key === 'Enter') send.click()
     }
     const note = document.createElement('small')
-    note.textContent = 'No PIN or payment needed. One copy per minute, up to three per day.'
+    note.textContent = 'No PIN or payment needed. One request per minute, up to three in 24 hours.'
     content.append(note)
     support(null, true)
   }

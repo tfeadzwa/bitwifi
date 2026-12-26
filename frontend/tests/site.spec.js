@@ -228,6 +228,63 @@ test('forgotten voucher recovery takes only the original number and never shows 
   expect(await page.locator('#plan').evaluate(d=>d.scrollWidth<=d.clientWidth)).toBe(true)
 })
 
+test('SMS waits show Zimbabwe time, block early retries and never auto-send', async ({page})=>{
+  await page.setViewportSize({width:360,height:740})
+  await page.clock.install({time:new Date('2026-12-26T14:30:00Z')})
+  await page.route('**/api/v1/packages',r=>r.fulfill({json:{packages:[]}}))
+  let requests=0
+  await page.route('**/api/v1/vouchers/recover',r=>{
+    requests++
+    if(requests===3) return r.fulfill({status:202,json:{data:{accepted:true}}})
+    const daily=requests===1
+    return r.fulfill({status:429,headers:{'Retry-After':daily?'86400':'5'},json:{
+      success:false,reason:daily?'DAILY':'COOLDOWN',retryAt:Date.parse(daily?'2026-12-27T14:30:00Z':'2026-12-27T14:30:05Z')
+    }})
+  })
+  await page.goto('/#recover')
+  const input=page.locator('#recover-phone')
+  const send=page.locator('.sms-wait + button')
+  await input.fill('0781234567')
+  await send.click()
+  await expect(page.locator('#plan-heading')).toHaveText('SMS limit reached')
+  await expect(page.locator('.sms-wait')).toContainText(/27 Dec.*04:30:00 pm/i)
+  await expect(send).toBeDisabled()
+  await expect(page.locator('.sms-confirmation')).toHaveCount(0)
+  await page.clock.fastForward(3600000)
+  await input.press('Enter')
+  expect(requests).toBe(1)
+  if(process.env.CHECKOUT_PREVIEW)await page.screenshot({path:'../backend/.local/sms-limit-phone.png'})
+  await input.fill('0781234568')
+  await expect(send).toBeEnabled()
+  await input.fill('+263781234567')
+  await expect(send).toBeDisabled()
+  await page.clock.fastForward(23*3600000+1000)
+  await expect(send).toBeEnabled()
+  await expect(page.locator('.sms-wait')).toContainText('another SMS now')
+  expect(requests).toBe(1)
+  await send.click()
+  await expect(page.locator('#plan-heading')).toHaveText('Please wait')
+  await expect(send).toBeDisabled()
+  await page.clock.fastForward(6000)
+  await expect(send).toHaveText('Send voucher by SMS')
+  expect(requests).toBe(2)
+  await send.click()
+  await expect(page.locator('#plan-heading')).toHaveText('Request received!')
+  expect(requests).toBe(3)
+})
+
+test('SMS network rate limit applies across numbers and has no success animation',async({page})=>{
+  await page.route('**/api/v1/packages',r=>r.fulfill({json:{packages:[]}}))
+  await page.route('**/api/v1/vouchers/recover',r=>r.fulfill({status:429,json:{message:'Please wait a minute.'}}))
+  await page.goto('/#recover')
+  await page.locator('#recover-phone').fill('0781234567')
+  await page.getByText('Send voucher by SMS').click()
+  await expect(page.locator('#terms')).toContainText('network')
+  await page.locator('#recover-phone').fill('0781234568')
+  await expect(page.locator('.sms-wait + button')).toBeDisabled()
+  await expect(page.locator('.sms-confirmation')).toHaveCount(0)
+})
+
 test('SMS confirmation plays Email Sent only for accepted requests and cleans up on close', async ({page})=>{
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))

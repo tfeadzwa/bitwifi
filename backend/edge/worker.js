@@ -4,7 +4,7 @@ import { pilot } from './legacy.js';
 export { PilotCheckout } from './legacy.js';
 import { admin, snapshot, refresh, adminOrigin } from './admin.js';
 import { purchase, retrieve, scheduled, signal } from './orders.js';
-import { smsEnabled, recoverVoucher } from './sms.js';
+import { smsEnabled, recoverVoucher, recoveryWait } from './sms.js';
 import { redeemRecovery } from './recovery.js';
 
 async function route(req, e, ctx) {
@@ -43,8 +43,10 @@ async function route(req, e, ctx) {
   )
     fail(403, 'Origin denied.');
   const key = req.headers.get('CF-Connecting-IP') || 'unknown';
-  if (!url.pathname.endsWith('/webhooks/pesepay') && !(await e.API_LIMIT.limit({ key })).success)
+  if (!url.pathname.endsWith('/webhooks/pesepay') && !(await e.API_LIMIT.limit({ key })).success) {
+    if (url.pathname === '/api/v1/vouchers/recover') return recoveryWait('NETWORK');
     fail(429, 'Try later.');
+  }
   if (url.pathname.startsWith('/pilot/api/')) return pilot(req, e, url.pathname.slice(11));
   if (!url.pathname.startsWith('/api/v1/')) fail(404, 'Not found.');
   const path = url.pathname.slice(8);
@@ -67,7 +69,7 @@ async function route(req, e, ctx) {
   }
   if (path === 'vouchers/recover' && method === 'POST') {
     if (req.headers.get('origin') !== origin) fail(403, 'Origin denied.');
-    if (!(await e.RECOVERY_LIMIT.limit({ key })).success) fail(429, 'Please wait a minute.');
+    if (!(await e.RECOVERY_LIMIT.limit({ key })).success) return recoveryWait('NETWORK');
     return recoverVoucher(req, e, ctx);
   }
   if (method === 'GET') {

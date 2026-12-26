@@ -210,6 +210,7 @@ try {
     '0006_voucher_recovery',
     '0007_recovery_links',
     '0008_recovery_quota_resets',
+    '0009_recovery_requests',
   ]
     .map((n) => readFileSync('edge/migrations/' + n + '.sql', 'utf8'))
     .join('\n');
@@ -405,14 +406,21 @@ try {
   assert.equal(messages.length, 2);
   scenario = 'success';
   const before = [charges, issued];
-  const recover = (customerPhone) => call('vouchers/recover', null, { customerPhone }, 202);
+  const recover = (customerPhone) => call('vouchers/recover', null, { customerPhone }, [202, 429]);
   const unknown = await recover('0781111111');
   assert.deepEqual(unknown, { accepted: true });
   assert.deepEqual(await recover('0781234500'), unknown);
   assert.equal(messages.length, 2);
   // Immediate recovery of the latest paid voucher, even when purchase SMS was unconfirmed.
   const responses = await Promise.all([recover('+263781234567'), recover(order.customerPhone)]);
-  assert.deepEqual(responses, [unknown, unknown]);
+  assert.deepEqual(
+    responses.filter((r) => r.accepted),
+    [unknown],
+  );
+  const wait = responses.find((r) => !r.accepted);
+  assert.equal(wait.reason, 'COOLDOWN');
+  assert.ok(wait.retryAfter > 0 && wait.retryAfter <= 60);
+  assert.ok(wait.retryAt > Date.now());
   for (let count = 0; count < 30 && messages.length < 3; count++)
     await new Promise((resolve) => setTimeout(resolve, 80));
   assert.equal(messages.length, 3);
@@ -437,7 +445,26 @@ try {
     1,
   );
   assert.deepEqual([charges, issued], before);
-  await call('vouchers/recover', null, { customerPhone: order.customerPhone }, 429);
+  assert.equal(
+    (await call('vouchers/recover', null, { customerPhone: order.customerPhone }, 429)).reason,
+    'NETWORK',
+  );
+  async function checkBlocked(customerPhone, reason, ip) {
+    const res = await mf.dispatchFetch(origin + '/api/v1/vouchers/recover', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({ customerPhone }),
+    });
+    assert.equal(res.status, 429);
+    const info = await res.json();
+    assert.equal(info.success, false);
+    assert.equal(info.reason, reason);
+    assert.equal(res.headers.get('retry-after'), String(info.retryAfter));
+    assert.ok(info.retryAt > Date.now());
+    return info.retryAt;
+  }
+  assert.equal(await checkBlocked('+263781234567', 'COOLDOWN', '192.0.2.90'), wait.retryAt);
+  await checkBlocked('0781111111', 'COOLDOWN', '192.0.2.90');
   // A new IP still shares the wallet cooldown and three-per-day allowance.
   async function anotherCopy(customerPhone = order.customerPhone, ip = '192.0.2.14') {
     await db
@@ -472,7 +499,13 @@ try {
   assert.equal(fallback.recovery_source, 'D1_FALLBACK');
   assert.equal(fallback.order_id, a.id);
   assert.equal(messages.length, 5);
-  assert.equal((await anotherCopy()).id, fallback.id);
+  const earliest = await db
+    .prepare("SELECT MIN(created_at) AS ts FROM notifications WHERE kind='RECOVERY'")
+    .first();
+  const release = await checkBlocked(order.customerPhone, 'DAILY', '192.0.2.14');
+  assert.equal(release, earliest.ts + 86400000);
+  assert.equal(await checkBlocked(order.customerPhone, 'DAILY', '192.0.2.91'), release);
+  assert.equal(messages.length, 5);
   // A reset releases only the selected receipts. Future recoveries count normally.
   await db
     .prepare(
@@ -483,6 +516,7 @@ try {
     .bind(Date.now(), phoneHash(env, order.customerPhone))
     .run();
   assert.equal((await db.prepare('SELECT count(*) n FROM recovery_quota_resets').first()).n, 3);
+  await checkBlocked(order.customerPhone, 'COOLDOWN', '192.0.2.90');
   const afterReset = await anotherCopy(order.customerPhone, '192.0.2.16');
   assert.equal(afterReset.state, 'SUBMITTED');
   assert.ok(afterReset.id > fallback.id);

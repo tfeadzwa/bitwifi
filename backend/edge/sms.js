@@ -1,5 +1,5 @@
 import { InboxIQ } from '../src/services/sms.js';
-import { first, run, all, unseal, phoneHash, body, fail, ok } from './shared.js';
+import { first, run, all, unseal, phoneHash, body, fail, ok, json, statement } from './shared.js';
 import { normalizePhone } from '../src/services/orders.js';
 import { voucherSms } from './voucher.js';
 import { voucherViewKey, selectRecovery } from './recovery.js';
@@ -9,8 +9,30 @@ export const smsEnabled = (e) =>
     (s) => typeof s === 'string' && s.trim().length > 0,
   );
 
-// Give the same response for unknown numbers, missing orders and cooldowns.
-// No voucher or customer information goes back to the requesting browser.
+export function recoveryWait(reason, retryAt = Date.now() + 60000) {
+  const retryAfter = Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
+  const response = json({ success: false, reason, retryAt, retryAfter }, 429);
+  response.headers.set('Retry-After', String(retryAfter));
+  return response;
+}
+
+// Apply the same request limits even when a wallet has no matching order.
+// A repeat request must not disclose whether this number has purchased a voucher.
+const recoveryWindow = `WITH recent AS (
+  SELECT n.created_at, r.notification_id IS NULL AS counted
+  FROM orders p JOIN notifications n ON p.id=n.order_id
+  LEFT JOIN recovery_quota_resets r ON r.notification_id=n.id
+  WHERE p.phone_hash=?1 AND n.kind='RECOVERY' AND n.created_at>?2-86400000
+  UNION ALL
+  SELECT created_at,1 FROM recovery_unmatched_requests WHERE phone_hash=?1 AND created_at>?2-86400000
+), limits AS (
+  SELECT COALESCE((SELECT MAX(created_at)+60000 FROM recent),0) AS cooldown,
+    COALESCE((SELECT created_at+86400000 FROM recent WHERE counted ORDER BY created_at DESC LIMIT 1 OFFSET 2),0) AS daily
+), latest AS (
+  SELECT id FROM orders WHERE phone_hash=?1 AND phone_cipher IS NOT NULL AND sms_requested=1
+  AND state='PAID' AND voucher_status='ISSUED' AND issued_at>=?2-2592000000
+  ORDER BY issued_at DESC,id DESC LIMIT 1
+)`;
 export async function recoverVoucher(req, e, ctx) {
   if (!smsEnabled(e)) fail(503, 'SMS temporarily unavailable.');
   const input = await body(req);
@@ -24,32 +46,27 @@ export async function recoverVoucher(req, e, ctx) {
     fail(400, 'Enter only your EcoCash number.');
   const hash = phoneHash(e, phone);
   const now = Date.now();
-  const day = 86400000;
-  // A single conditional insert serializes concurrent requests across edge locations.
-  const job = await first(
-    e,
-    `INSERT INTO notifications(order_id,kind,state,created_at)
-    SELECT latest.id,'RECOVERY','QUEUED',? FROM (
-    SELECT o.id FROM orders o WHERE o.phone_hash=? AND o.phone_cipher IS NOT NULL AND o.sms_requested=1
-    AND o.state='PAID' AND o.voucher_status='ISSUED' AND o.issued_at>=?
-    ORDER BY o.issued_at DESC,o.id DESC LIMIT 1) latest
-    WHERE NOT EXISTS (SELECT 1 FROM notifications n WHERE n.order_id=latest.id
-      AND n.state IN ('QUEUED','SENDING'))
-    AND NOT EXISTS (SELECT 1 FROM notifications n JOIN orders p ON p.id=n.order_id
-      WHERE p.phone_hash=? AND n.kind='RECOVERY' AND n.created_at>?)
-    AND (SELECT count(*) FROM notifications n JOIN orders p ON p.id=n.order_id
-      WHERE p.phone_hash=? AND n.kind='RECOVERY' AND n.created_at>?
-      AND NOT EXISTS (SELECT 1 FROM recovery_quota_resets r WHERE r.notification_id=n.id))<3
-    RETURNING id,order_id`,
-    now,
-    hash,
-    now - day * 30,
-    hash,
-    now - 60000,
-    hash,
-    now - day,
-  );
+  // A D1 batch serializes the two mutually exclusive inserts, including concurrent
+  // requests at different edge locations. Blocked attempts never extend the wait.
+  const query = (sql) => statement(e, recoveryWindow + sql, hash, now);
+  const [queued, unmatched] = await e.DB.batch([
+    query(`INSERT INTO notifications(order_id,kind,state,created_at)
+    SELECT latest.id,'RECOVERY','QUEUED',?2 FROM latest,limits
+    WHERE MAX(cooldown,daily)<=?2 AND NOT EXISTS (
+      SELECT 1 FROM notifications n WHERE n.order_id=latest.id AND n.state IN ('QUEUED','SENDING')
+    ) RETURNING id,order_id`),
+    query(`INSERT INTO recovery_unmatched_requests(phone_hash,created_at)
+      SELECT ?1,?2 FROM limits WHERE NOT EXISTS (SELECT 1 FROM latest)
+      AND MAX(cooldown,daily)<=?2 RETURNING created_at`),
+  ]);
+  const job = queued.results[0];
   if (job) ctx.waitUntil(sendVoucher(e, job.order_id, job.id));
+  else if (!unmatched.results.length) {
+    const { cooldown, daily } = await query('SELECT cooldown,daily FROM limits').first();
+    if (daily >= cooldown && daily > now) return recoveryWait('DAILY', daily);
+    if (cooldown > now) return recoveryWait('COOLDOWN', cooldown);
+    return recoveryWait('PENDING');
+  }
   return ok({ accepted: true }, 202);
 }
 

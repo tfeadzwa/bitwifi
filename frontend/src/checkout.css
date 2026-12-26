@@ -9,9 +9,19 @@
 .checkout output { text-align: center; font-size: 1.65rem; font-weight: 750; letter-spacing: .08em; overflow-wrap: anywhere; user-select: all; margin-bottom: .75rem }
 .checkout .btn { width: 100%; margin-top: 1rem; text-decoration: none }
 .checkout .alternative { margin-top: .35rem; color: var(--blue); min-height: 44px; padding-inline: .35rem }
-.checkout small, .checkout a:not(.btn) { display: block; text-align: center; margin-top: .8rem; overflow-wrap: anywhere }
+.checkout small:not([hidden]), .checkout a:not(.btn) { display: block; text-align: center; margin-top: .8rem; overflow-wrap: anywhere }
 .checkout small { color: var(--muted) }
 .checkout [role=alert] { color: #a12535 }
+.sms-wait {
+  margin-top: .9rem; padding: .8rem; border-radius: 14px; background: #fff5de;
+  color: #714000; text-align: center; line-height: 1.5; font-size: .92rem;
+}
+.sms-wait strong { display: block; font-size: 1.1rem; font-variant-numeric: tabular-nums }
+.sms-wait.ready { background: #dcf9eb; color: #006544 }
+.sms-wait + button:disabled {
+  background: #e4edf5; color: #405971; cursor: not-allowed; padding-inline: .35rem;
+  font-variant-numeric: tabular-nums; transform: none;
+}
 .pass .instant { font-size: .78rem; color: #0757ad; font-weight: 700; grid-column: 1/-1; margin-top: -.6rem }
 .retrieve-code {
   display: inline-flex; align-items: center; gap: .5rem; margin-top: .85rem; min-height: 44px;
