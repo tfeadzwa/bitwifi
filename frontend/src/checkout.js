@@ -9,6 +9,7 @@ import {
   MessageSquareText,
   Check,
   RefreshCw,
+  Download,
 } from 'lucide'
 
 const wallet = /^07[789]\d{7}$/
@@ -328,6 +329,40 @@ export function setupCheckout(dialog) {
       eligible && !retryReady ? Math.min(interval, order.retryAfterMs) : interval,
     )
   }
+  function showSmsStatus(el, id, status, active, until = Date.now() + 16000) {
+    if (!active() || !el.isConnected) return
+    const pending = ['WAITING', 'QUEUED', 'SENDING'].includes(status)
+    el.textContent =
+      pending && Date.now() < until
+        ? 'Sending your SMS… You can save and use your code now.'
+        : {
+            DELIVERED: 'Voucher delivered by SMS.',
+            SUBMITTED: 'Voucher submitted for SMS delivery to your EcoCash number.',
+            DISABLED: 'SMS is unavailable. Download your voucher before closing.',
+            FAILED: 'SMS failed. Save your code now or use Recover my voucher.',
+          }[status] || 'SMS delivery is unconfirmed. Save your code now or use Recover my voucher.'
+    if (!pending || Date.now() >= until) return
+    timer = setTimeout(async () => {
+      if (!active()) return
+      try {
+        const update = await request('/' + id + '/status')
+        showSmsStatus(el, id, update.smsStatus, active, until)
+      } catch {
+        showSmsStatus(el, id, 'REVIEW', active, until)
+      }
+    }, 2000)
+  }
+
+  function downloadVoucher(ticket, id) {
+    const link = document.createElement('a')
+    const url = URL.createObjectURL(new Blob([ticket], { type: 'text/plain;charset=utf-8' }))
+    link.href = url
+    link.download = 'BIT-WiFi-' + id.slice(0, 8) + '.txt'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  }
   async function check(data, manual = false) {
     if (checking || !token || !dialog.open) return
     checking = true
@@ -349,44 +384,50 @@ export function setupCheckout(dialog) {
       if (order.createdAt) started = order.createdAt
       const { state, voucherStatus, smsStatus, id } = order
       if (state === 'PAID' && voucherStatus === 'ISSUED') {
-        const { code } = await request('/' + id + '/voucher')
+        const { code, ticket, duration } = await request('/' + id + '/voucher')
         if (!active()) return
         screen(
           'Your Wi-Fi voucher',
-          'Enter this code on the BIT-WiFi sign-in page. Keep it private. Ignore any further payment prompts for this order.',
+          (duration ? duration + ' · ' + amount(order.amountCents) + ' paid. ' : '') +
+            'Join BIT-WiFi and enter this code on the sign-in page. Keep it private. Ignore further payment prompts for this order.',
           CircleCheck,
           'complete',
         )
         const output = document.createElement('output')
         output.textContent = code
         const sms = document.createElement('p')
-        sms.textContent =
-          {
-            DELIVERED: 'Voucher delivered by SMS.',
-            SUBMITTED: 'Voucher submitted for SMS delivery to your EcoCash number.',
-            QUEUED: 'SMS queued. You can use the code now.',
-            SENDING: 'Sending your SMS. You can use the code now.',
-            DISABLED: 'Save this code before closing. SMS is unavailable.',
-          }[smsStatus] || 'SMS delivery is unconfirmed. Save this code now.'
+        sms.setAttribute('role', 'status')
         content.append(output, sms)
-        button('Copy voucher', async (e) => {
+        showSmsStatus(sms, id, smsStatus, active)
+        const download = button('Download voucher', () => {
           try {
-            await navigator.clipboard.writeText(code)
-            e.target.textContent = 'Copied'
+            downloadVoucher(
+              ticket ||
+                'BIT-WiFi voucher: ' +
+                  code +
+                  '\nOrder: ' +
+                  id +
+                  '\nJoin BIT-WiFi and enter this code on the sign-in page.',
+              id,
+            )
           } catch {
-            e.target.textContent = 'Select the code to copy'
+            download.textContent = 'Download unavailable. Copy below.'
           }
         })
+        download.prepend(createElement(Download))
+        button(
+          'Copy voucher',
+          async (e) => {
+            try {
+              await navigator.clipboard.writeText(code)
+              e.target.textContent = 'Copied'
+            } catch {
+              e.target.textContent = 'Select the code to copy'
+            }
+          },
+          true,
+        )
         button('I saved my code · Finish', finish, true)
-        if (['SENDING', 'QUEUED'].includes(smsStatus))
-          button(
-            'Check SMS status',
-            (e) => {
-              e.currentTarget.textContent = 'Checking SMS…'
-              check()
-            },
-            true,
-          )
       } else if (state === 'FAILED') {
         screen(
           'Payment unsuccessful',
@@ -484,7 +525,7 @@ export function setupCheckout(dialog) {
     document.querySelector('#support').close()
     screen(
       'Recover my voucher',
-      'Enter the EcoCash number used to pay. We’ll text the latest voucher issued in the past 30 days to that same number.',
+      'Enter the EcoCash number used to pay online. We’ll text your latest paid voucher from the past 30 days to that number.',
       MessageSquareText,
     )
     content.innerHTML =
@@ -522,21 +563,21 @@ export function setupCheckout(dialog) {
         if (current !== version || !dialog.open) return
         screen(
           'Check your messages',
-          'If we found a recent voucher, we’ll text it to the original number ending in ' +
+          'If a paid voucher matches the number ending in ' +
             customerPhone.slice(-4) +
-            '. The original expiry still applies.',
+            ', we request SMS delivery right away. The original expiry still applies.',
           MessageSquareText,
           'complete',
         )
         const note = document.createElement('p')
         note.textContent =
-          'Please allow five minutes before requesting another copy. For an older voucher, contact support.'
+          'No SMS? Expired payment prompts have no voucher. For pilot purchases, older vouchers or missing messages, contact us below.'
         content.append(note)
         button('Done', () => dialog.close())
         support(null, true)
       } catch {
         warning.textContent =
-          'We couldn’t confirm the SMS request. Please wait five minutes or contact BIT-WiFi.'
+          'We couldn’t confirm the SMS request. Check your messages or contact BIT-WiFi below.'
       } finally {
         send.disabled = false
         input.disabled = false
@@ -547,7 +588,7 @@ export function setupCheckout(dialog) {
       if (e.key === 'Enter') send.click()
     }
     const note = document.createElement('small')
-    note.textContent = 'No payment or PIN required. Up to three copies per day.'
+    note.textContent = 'No PIN or payment needed. One copy per minute, up to three per day.'
     content.append(note)
     support(null, true)
   }

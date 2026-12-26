@@ -292,6 +292,8 @@ try {
   await waitForSms(auth, 'SUBMITTED');
   assert.equal(messages.length, 1);
   assert.equal(messages[0].destination, '263781234567');
+  assert.ok(messages[0].messageText.includes('Order ' + a.id.slice(0, 8)));
+  assert.match(messages[0].messageText, /30 min.*Join BIT-WiFi/);
   assert.ok(
     messages[0].messageText.includes('SAMPLE1') && messages[0].messageText.includes('USD 0.25'),
   );
@@ -299,7 +301,20 @@ try {
   assert.equal((await call('admin/manage/order/' + a.id, admin)).order.sms.reference, 'sample-ref');
   await call('orders/current', secret(), undefined, 404);
   await call('orders/' + a.id + '/voucher/resend', auth, {}, 409);
-  assert.equal((await call('orders/' + a.id + '/voucher', auth)).code, 'SAMPLE1');
+  const voucherPath = 'orders/' + a.id + '/voucher';
+  const voucher = await call(voucherPath, auth);
+  assert.equal(voucher.code, 'SAMPLE1');
+  assert.equal(voucher.duration, '30 min');
+  assert.match(voucher.ticket, /Network: BIT-WiFi\nVoucher code: SAMPLE1/);
+  assert.ok(voucher.ticket.includes(a.id) && voucher.ticket.includes('USD 0.25'));
+  assert.ok(!voucher.ticket.includes(auth) && !voucher.ticket.includes(order.customerPhone));
+  const file = await mf.dispatchFetch(origin + '/api/v1/' + voucherPath + '/download', {
+    headers: { origin, authorization: 'Bearer ' + auth },
+  });
+  assert.match(file.headers.get('content-disposition'), /attachment; filename="BIT-WiFi-.*\.txt"/);
+  assert.match(file.headers.get('cache-control'), /no-store/);
+  assert.equal(await file.text(), voucher.ticket);
+  await call(voucherPath + '/download', secret(), undefined, 404);
   await call('orders/' + a.id + '/voucher', secret(), undefined, 404);
   await call('orders', secret(), order, 409, key);
   assert.equal(charges, 1);
@@ -325,6 +340,10 @@ try {
   const other = secret();
   const last = await call('orders', other, order, 201, randomUUID());
   await waitForSms(other, 'REVIEW');
+  assert.equal(
+    (await call('admin/manage/order/' + last.id, admin)).order.sms.provider_status,
+    'HTTP_503',
+  );
   assert.equal((await call('orders/' + last.id + '/voucher', other)).code, 'SAMPLE1');
   assert.equal(messages.length, 2);
   assert.equal(issued, 3);
@@ -361,17 +380,25 @@ try {
   const recover = (customerPhone) => call('vouchers/recover', null, { customerPhone }, 202);
   const unknown = await recover('0781111111');
   assert.deepEqual(unknown, { accepted: true });
-  assert.deepEqual(await recover(order.customerPhone), unknown);
+  assert.deepEqual(await recover('0781234500'), unknown);
   assert.equal(messages.length, 2);
-  await db
-    .prepare("UPDATE notifications SET created_at=created_at-120000 WHERE kind='PURCHASE'")
-    .run();
+  // Immediate recovery of the latest paid voucher, even when purchase SMS was unconfirmed.
   const responses = await Promise.all([recover('+263781234567'), recover(order.customerPhone)]);
   assert.deepEqual(responses, [unknown, unknown]);
   for (let count = 0; count < 30 && messages.length < 3; count++)
     await new Promise((resolve) => setTimeout(resolve, 80));
   assert.equal(messages.length, 3);
   assert.equal(messages[2].destination, '263781234567');
+  assert.ok(messages[2].messageText.includes('Order ' + last.id.slice(0, 8)));
+  for (let count = 0; count < 30; count++) {
+    const { recovery } = (await call('admin/manage/order/' + last.id, admin)).order;
+    if (recovery?.reference === 'sample-ref') break;
+    await new Promise((resolve) => setTimeout(resolve, 80));
+  }
+  assert.equal(
+    (await call('admin/manage/order/' + last.id, admin)).order.recovery.state,
+    'SUBMITTED',
+  );
   assert.ok(
     messages[2].messageText.includes('SAMPLE1') &&
       messages[2].messageText.includes('no new payment'),

@@ -36,7 +36,9 @@ The public site offers EcoCash USD on eligible packages. Set `CHECKOUT_ENABLED=f
 
 Store `INBOXIQ_USERNAME`, `INBOXIQ_PASSWORD` and `INBOXIQ_API_KEY` as Worker secrets. With these configured, a verified purchase queues a single voucher SMS to the paying wallet as part of issuance. Customer phone numbers and voucher codes stay encrypted in D1. The SMS record contains status and a provider reference. No SMS is queued for the original pilot.
 
-The [InboxIQ single SMS endpoint](https://docs.inboxiq.co.zw/sms/send) acknowledges submission. Check final delivery in InboxIQ SMS History using the reference from payment details. An ambiguous submission enters review. Never resend blindly. The customer can read the voucher in the purchasing tab even if SMS fails.
+The Worker submits the purchase SMS to the [InboxIQ single SMS endpoint](https://docs.inboxiq.co.zw/sms/send) immediately after issuance. Recovery starts an immediate background submission. The scheduled job picks up any remaining queued work. Both messages include the BIT-WiFi network, duration, voucher code, first eight characters of the order ID and sign-in instructions. The purchase includes the amount paid. Recovery sends the original code without extending access or requesting another payment.
+
+Submission confirms provider acceptance. Check final delivery in InboxIQ SMS History using the purchase or latest recovery reference in admin payment details. An ambiguous submission enters review with a diagnostic such as HTTP_503 or TIMEOUT. Never resend blindly. The customer can copy the code or download a private text receipt from the purchasing tab even if SMS fails. Once the voucher is displayed, saving the receipt needs no further network request. The file omits the phone number and order access token.
 
 ## Operator dashboard
 
@@ -56,7 +58,7 @@ The Worker order contract extends the [local example](API.md) with an integer `p
 - After 120 seconds on an unconfirmed payment, the original tab can request another EcoCash prompt. The customer must confirm they have neither authorised the earlier payment nor been debited. A retry never runs automatically. The Worker rechecks outstanding attempts and uses the stored wallet, package, duration and price. Each attempt has its own provider reference and at most one direct retry. Other checkouts retain the five-minute duplicate protection.
 - A new prompt cannot cancel a previous prompt. Approve only one. The Worker keeps checking the original transaction, and a paid attempt takes priority when retrieving the current order. If two payments settle, each verified payment follows normal fulfilment. Use the linked order IDs in D1 to investigate a reported double debit.
 - The voucher can be retrieved or downloaded with the order token. [Recover my voucher](https://bitwifi.co.zw/#recover) accepts the paying number only. It sends the existing code for the latest paid, issued checkout in the last 30 days to the original encrypted wallet number. This does not extend validity or initiate payment. Older purchases and the original pilot require support.
-- Recovery responds generically to protect purchase history. The first minute is reserved for the purchase SMS, followed by a five-minute cooldown between recovery requests and a maximum of three per wallet in a rolling day. The Worker also limits requests by IP. See the admin SMS log for entries marked RECOVERY. Monitor SMS credits and review cases.
+- Recovery responds generically to protect purchase history. A request can proceed as soon as the original SMS leaves the queue and finishes submission. While a message is queued or sending for the latest voucher, the Worker avoids sending a second copy. Recovery is limited to one copy per minute and three per wallet in a rolling day. The Worker also limits requests by IP. See the admin SMS log for entries marked RECOVERY. Monitor SMS credits and review cases.
 
 ## Testing and deployment
 

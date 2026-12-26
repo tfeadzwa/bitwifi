@@ -22,6 +22,7 @@ import { matchProfile } from '../src/services/ruijie-policy.js';
 import { NotSubmitted } from '../src/services/ruijie.js';
 import { normalizePhone, isUuid } from '../src/services/orders.js';
 import { sendVoucher, smsEnabled, processMessages } from './sms.js';
+import { duration, voucherTicket } from './voucher.js';
 
 const retryDelay = 120000;
 export const summary = (o) => ({
@@ -391,13 +392,14 @@ export async function retrieve(req, e, ctx, id, action) {
   if (o.state !== 'PAID' || o.voucher_status !== 'ISSUED') fail(409, 'Voucher unavailable.');
   if (action === 'voucher/resend') fail(409, 'Contact support to check your original SMS.');
   const code = unseal(e, o.voucher_cipher, 'voucher:' + o.id);
+  const ticket = voucherTicket(o, code);
   return action === 'voucher'
-    ? ok({ code })
-    : new Response('BIT-WiFi voucher - ' + code + '\n', {
+    ? ok({ code, ticket, duration: duration(o.minutes) })
+    : new Response(ticket, {
         headers: {
           ...headers,
-          'Content-Type': 'text/plain',
-          'Content-Disposition': 'attachment; filename="bitwifi.txt"',
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="BIT-WiFi-' + o.id.slice(0, 8) + '.txt"',
         },
       });
 }

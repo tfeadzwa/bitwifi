@@ -1,6 +1,7 @@
 import { InboxIQ } from '../src/services/sms.js';
 import { first, run, all, unseal, phoneHash, body, fail, ok } from './shared.js';
 import { normalizePhone } from '../src/services/orders.js';
+import { voucherSms } from './voucher.js';
 
 export const smsEnabled = (e) =>
   [e.INBOXIQ_USERNAME, e.INBOXIQ_PASSWORD, e.INBOXIQ_API_KEY].every(
@@ -27,19 +28,21 @@ export async function recoverVoucher(req, e, ctx) {
   const job = await first(
     e,
     `INSERT INTO notifications(order_id,kind,state,created_at)
-    SELECT o.id,'RECOVERY','QUEUED',? FROM orders o
-    WHERE o.phone_hash=? AND o.source='checkout' AND o.sms_requested=1
+    SELECT latest.id,'RECOVERY','QUEUED',? FROM (
+    SELECT o.id FROM orders o WHERE o.phone_hash=? AND o.source='checkout' AND o.sms_requested=1
     AND o.state='PAID' AND o.voucher_status='ISSUED' AND o.issued_at>=?
+    ORDER BY o.issued_at DESC,o.id DESC LIMIT 1) latest
+    WHERE NOT EXISTS (SELECT 1 FROM notifications n WHERE n.order_id=latest.id
+      AND n.state IN ('QUEUED','SENDING'))
     AND NOT EXISTS (SELECT 1 FROM notifications n JOIN orders p ON p.id=n.order_id
-      WHERE p.phone_hash=? AND ((n.kind='RECOVERY' AND n.created_at>?) OR (n.kind='PURCHASE' AND n.created_at>?)))
+      WHERE p.phone_hash=? AND n.kind='RECOVERY' AND n.created_at>?)
     AND (SELECT count(*) FROM notifications n JOIN orders p ON p.id=n.order_id
       WHERE p.phone_hash=? AND n.kind='RECOVERY' AND n.created_at>?)<3
-    ORDER BY o.issued_at DESC,o.id DESC LIMIT 1 RETURNING id,order_id`,
+    RETURNING id,order_id`,
     now,
     hash,
     now - day * 30,
     hash,
-    now - 300000,
     now - 60000,
     hash,
     now - day,
@@ -67,32 +70,12 @@ export async function sendVoucher(e, id, notificationId = null) {
   try {
     const order = await first(
       e,
-      "SELECT phone_cipher,voucher_cipher,amount_cents,minutes FROM orders WHERE id=? AND source='checkout' AND sms_requested=1 AND state='PAID' AND voucher_status='ISSUED'",
+      "SELECT id,phone_cipher,voucher_cipher,amount_cents,minutes FROM orders WHERE id=? AND source='checkout' AND sms_requested=1 AND state='PAID' AND voucher_status='ISSUED'",
       id,
     );
     const phone = unseal(e, order.phone_cipher, 'phone:' + id);
     const code = unseal(e, order.voucher_cipher, 'voucher:' + id);
-    const minutes = order.minutes;
-    const duration =
-      minutes % 1440 === 0
-        ? minutes / 1440 + (minutes === 1440 ? ' day' : ' days')
-        : minutes % 60 === 0
-          ? minutes / 60 + ' hr'
-          : minutes + ' min';
-    const text =
-      claimed.kind === 'RECOVERY'
-        ? 'BIT-WiFi: Your ' +
-          duration +
-          ' voucher: ' +
-          code +
-          '. Same code, no new payment. Original expiry applies. Keep private.'
-        : 'BIT-WiFi: USD ' +
-          (order.amount_cents / 100).toFixed(2) +
-          ' paid. ' +
-          duration +
-          ' voucher: ' +
-          code +
-          '. Enter on the BIT-WiFi sign-in page. Keep private.';
+    const text = voucherSms(order, code, claimed.kind);
     const sender = new InboxIQ({
       username: e.INBOXIQ_USERNAME,
       password: e.INBOXIQ_PASSWORD,
@@ -107,8 +90,13 @@ export async function sendVoucher(e, id, notificationId = null) {
       if (['SENT_AND_PENDING_DELIVERY', 'QUEUED_FOR_SENDING'].includes(status)) state = 'SUBMITTED';
       if (['FAILED_TO_SEND', 'SENT_AND_DELIVERY_FAILED'].includes(status)) state = 'FAILED';
     }
-  } catch {
-    // The voucher remains available in the browser even when InboxIQ is unavailable.
+  } catch (error) {
+    // Record only a safe diagnostic. A timeout or 5xx can still mean the SMS was sent.
+    status = error.httpStatus
+      ? 'HTTP_' + error.httpStatus
+      : error.name === 'TimeoutError'
+        ? 'TIMEOUT'
+        : 'NO_RECEIPT';
   }
   await run(
     e,

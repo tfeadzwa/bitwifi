@@ -22,7 +22,8 @@ test('mobile EcoCash recovers a lost payment response without a second charge', 
   await page.setViewportSize({ width: 360, height: 740 })
   const payments = []
   let paid = false
-  let smsStatus = 'SUBMITTED'
+  let smsStatus = 'SENDING'
+  const ticket = 'BIT-WiFi\nVoucher code: SAMPLE1\nPlan: 30 min\nPaid: USD 0.25'
   const order = { id: '11111111-1111-1111-1111-111111111111', amountCents: 25 }
   await page.route('**/api/v1/packages', route => route.fulfill({ json: {
     checkoutEnabled: true, smsEnabled: true,
@@ -38,7 +39,7 @@ test('mobile EcoCash recovers a lost payment response without a second charge', 
       return route.abort()
     }
     expect(req.headers().authorization).toBe(payments[0].headers().authorization)
-    const data = req.url().endsWith('/voucher') ? { code: 'SAMPLE1' }
+    const data = req.url().endsWith('/voucher') ? { code: 'SAMPLE1', ticket, duration: '30 min' }
       : { ...order, state: paid ? 'PAID' : 'AWAITING_VERIFICATION', voucherStatus: paid ? 'ISSUED' : 'WAITING', smsStatus }
     return route.fulfill({ json: { success: true, data } })
   })
@@ -66,12 +67,23 @@ test('mobile EcoCash recovers a lost payment response without a second charge', 
   paid = true
   await page.reload()
   await expect(page.locator('.checkout output')).toHaveText('SAMPLE1')
+  await expect(page.locator('.checkout')).toContainText('Sending your SMS')
+  await expect(page.locator('#terms')).toContainText('30 min')
+  smsStatus = 'SUBMITTED'
   await expect(page.locator('.checkout')).toContainText('submitted for SMS')
+  if(process.env.CHECKOUT_PREVIEW) await page.screenshot({path:'../backend/.local/voucher-phone.png',animations:'disabled'})
   await page.keyboard.press('Escape')
   smsStatus = 'REVIEW'
   await page.getByRole('button', { name: 'View my order' }).click()
   await expect(page.locator('.checkout output')).toHaveText('SAMPLE1')
   await expect(page.locator('.checkout')).toContainText('unconfirmed')
+  await page.context().setOffline(true)
+  const saved = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download voucher' }).click()
+  const file = await saved
+  expect(file.suggestedFilename()).toBe('BIT-WiFi-11111111.txt')
+  expect(readFileSync(await file.path(), 'utf8')).toBe(ticket)
+  await page.context().setOffline(false)
   expect(await page.locator('#plan').evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true)
   await page.getByText('I saved my code · Finish').click()
   await expect(page.locator('.resume-order')).toBeHidden()
@@ -198,6 +210,7 @@ test('forgotten voucher recovery takes only the original number and never shows 
   await page.getByRole('button',{name:'Text my voucher'}).click()
   await expect(page.locator('#terms')).toContainText('4567')
   await expect(page.locator('#terms')).not.toContainText('0781234567')
+  await expect(page.locator('.checkout')).toContainText('Expired payment prompts have no voucher')
   await expect(page.locator('.checkout output')).toHaveCount(0)
   expect(requests).toHaveLength(1)
   expect(requests[0].url()).toMatch(/\/vouchers\/recover$/)

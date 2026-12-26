@@ -720,7 +720,13 @@ async function detail(kind, id) {
           ["Verified", date(o.paid_at)],
           ["Voucher", words(o.voucher_status)],
           ["Voucher SMS", words(o.sms?.state || "NONE")],
+          ["InboxIQ status", words(o.sms?.provider_status || "NONE")],
           ["SMS reference", o.sms?.reference || "—"],
+          ...(o.recovery ? [
+            ["Latest recovery SMS", words(o.recovery.state)],
+            ["Recovery status", words(o.recovery.provider_status || "NONE")],
+            ["Recovery reference", o.recovery.reference || "—"],
+          ] : []),
           ["Review stage", o.review_stage || "—"],
         ]) +
         (canEdit()

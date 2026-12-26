@@ -30,7 +30,12 @@ export class InboxIQ {
       redirect: 'error',
       signal: AbortSignal.timeout(10000),
     });
-    if (!response.ok) throw Error('SMS submission not confirmed');
+    if (!response.ok) {
+      // Never log the provider response, which may include the message or destination.
+      const error = Error('SMS submission not confirmed');
+      error.httpStatus = response.status;
+      throw error;
+    }
     const { smsReference, deliveryStatus } = await response.json();
     if (!smsReference || !deliveryStatus) throw Error('Missing SMS receipt');
     return { reference: String(smsReference), state: deliveryStatus };

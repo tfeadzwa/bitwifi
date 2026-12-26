@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 import { destination, InboxIQ, mockSms } from '../src/services/sms.js';
 import { loadConfig } from '../src/config/env.js';
 import { createApp } from '../src/app.js';
+import { voucherSms } from '../edge/voucher.js';
+
+test('purchase and recovery fit one SMS even with the longest voucher', () => {
+  for (const kind of ['PURCHASE', 'RECOVERY']) {
+    for (const minutes of [30, 60, 1440, 30240, 999999, 1000000]) {
+      const code = 'X'.repeat(48);
+      const text = voucherSms({ id: 'abcd1234-1234', minutes, amount_cents: 1000000 }, code, kind);
+      assert.match(text, /^[a-zA-Z0-9 .,:_-]{1,160}$/);
+      assert.ok(
+        text.includes(code) && text.includes('Order abcd1234') && text.includes('Join BIT-WiFi'),
+      );
+    }
+  }
+});
 
 test('InboxIQ contract uses international destination and records queued receipt', async () => {
   for (const phone of ['+263 77 000 0000', '077-000-0000', '00263770000000', '263770000000'])
