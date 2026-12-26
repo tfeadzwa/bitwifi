@@ -7,7 +7,7 @@ import { voucherSms } from '../edge/voucher.js';
 
 test('purchase and recovery fit one SMS even with the longest voucher', () => {
   for (const kind of ['PURCHASE', 'RECOVERY']) {
-    for (const minutes of [30, 60, 1440, 30240, 999999, 1000000]) {
+    for (const minutes of [30, 60, 1440, 30240, 999960, 999999, 1000000]) {
       const code = 'X'.repeat(48);
       const key = 'a-Z_12' + 'x'.repeat(16);
       const text = voucherSms(
@@ -16,11 +16,21 @@ test('purchase and recovery fit one SMS even with the longest voucher', () => {
         kind,
         key,
       );
-      assert.match(text, /^[a-zA-Z0-9 .,:_()/#=-]{1,160}$/);
-      assert.ok(text.includes(code));
-      if (kind === 'RECOVERY') assert.ok(text.endsWith('https://bitwifi.co.zw/#v=' + key));
-      else assert.ok(text.includes('Order abcd1234') && text.includes('Join BIT-WiFi'));
+      assert.match(text, /^[a-zA-Z0-9 .,:_()/#=$!\n-]{1,160}$/);
+      assert.ok(text.split('\n').includes('Voucher: ' + code));
+      assert.ok(text.endsWith('https://bitwifi.co.zw/#v=' + key));
+      assert.equal(text.includes('Paid: $10000.00'), kind === 'PURCHASE');
     }
+  }
+});
+
+test('code and plan remain available when optional voucher link storage fails', () => {
+  const order = { minutes: 10080, amount_cents: 300 };
+  for (const kind of ['PURCHASE', 'RECOVERY']) {
+    const text = voucherSms(order, '000123', kind, null);
+    assert.ok(text.includes('\n\nVoucher: 000123\nPackage: 1 Week'));
+    assert.ok(!text.includes('https'));
+    assert.equal(text.includes('Paid: $3.00'), kind === 'PURCHASE');
   }
 });
 
@@ -39,11 +49,16 @@ test('InboxIQ contract uses international destination and records queued receipt
         'Basic ' + Buffer.from('user:fixture').toString('base64'),
       );
       assert.equal(opts.headers.key, 'test');
-      assert.deepEqual(JSON.parse(opts.body), { destination: '263770000000', messageText: 'Test' });
+      assert.deepEqual(JSON.parse(opts.body), {
+        destination: '263770000000',
+        messageText: 'Test\n\nVoucher: 000123',
+      });
       return Response.json({ deliveryStatus: 'QUEUED_FOR_SENDING', smsReference: 'sample' });
     },
   });
-  assert.deepEqual(await sms.sendSMS('0770000000', 'Test'), {
+  for (const bad of ['Test\r\nInvalid', 'Test\tInvalid', 'a'.repeat(161), '', '🔥'])
+    await assert.rejects(sms.sendSMS('0770000000', bad), /short plain text/);
+  assert.deepEqual(await sms.sendSMS('0770000000', 'Test\n\nVoucher: 000123'), {
     reference: 'sample',
     state: 'QUEUED_FOR_SENDING',
   });

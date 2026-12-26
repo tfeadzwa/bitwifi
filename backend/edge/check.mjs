@@ -311,11 +311,19 @@ try {
   assert.equal(messages[0].destination, '263781234567');
   assert.equal(issuedVouchers[0].phone, order.customerPhone);
   assert.equal(issuedVouchers[0].comment, a.id);
-  assert.ok(messages[0].messageText.includes('Order ' + a.id.slice(0, 8)));
-  assert.match(messages[0].messageText, /30 min.*Join BIT-WiFi/);
-  assert.ok(
-    messages[0].messageText.includes('SAMPLE1') && messages[0].messageText.includes('USD 0.25'),
+  const viewKey = (message) => message.messageText.match(/#v=([A-Za-z0-9_-]{22})$/)[1];
+  const view = (key, status = 200) => call('vouchers/view', null, { key }, status);
+  const purchaseKey = viewKey(messages[0]);
+  assert.equal(
+    messages[0].messageText,
+    'BIT-WiFi\nPayment successful!\n\nVoucher: SAMPLE1\nPackage: 30 Minutes\nPaid: $0.25\n\nView or download (10 min):\nhttps://bitwifi.co.zw/#v=' +
+      purchaseKey,
   );
+  const purchased = await view(purchaseKey);
+  assert.equal(purchased.id, a.id);
+  assert.equal(purchased.code, 'SAMPLE1');
+  assert.ok(purchased.ticket.includes('USD 0.25'));
+  await view(purchaseKey, 410);
   assert.ok(messages[0].key === env.INBOXIQ_API_KEY && messages[0].auth.startsWith('Basic '));
   assert.equal((await call('admin/manage/order/' + a.id, admin)).order.sms.reference, 'sample-ref');
   await call('orders/current', secret(), undefined, 404);
@@ -408,7 +416,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 80));
   assert.equal(messages.length, 3);
   assert.equal(messages[2].destination, '263781234567');
-  assert.ok(messages[2].messageText.includes('Order ' + last.id.slice(0, 8)));
+  assert.notEqual(viewKey(messages[2]), purchaseKey);
   for (let count = 0; count < 30; count++) {
     const { recovery } = (await call('admin/manage/order/' + last.id, admin)).order;
     if (recovery?.reference === 'sample-ref') break;
@@ -418,9 +426,10 @@ try {
     (await call('admin/manage/order/' + last.id, admin)).order.recovery.state,
     'SUBMITTED',
   );
-  assert.ok(
-    messages[2].messageText.includes('SAMPLE1') &&
-      messages[2].messageText.includes('no new payment'),
+  assert.equal(
+    messages[2].messageText,
+    'BIT-WiFi\nVoucher recovered!\n\nVoucher: SAMPLE1\nPackage: 30 Minutes\n\nView or download (10 min):\nhttps://bitwifi.co.zw/#v=' +
+      viewKey(messages[2]),
   );
   assert.equal(
     (await db.prepare("SELECT count(*) n FROM notifications WHERE kind='RECOVERY'").first()).n,
@@ -456,7 +465,7 @@ try {
   assert.equal(older.recovery_source, 'RUIJIE');
   assert.equal(older.order_id, a.id);
   assert.equal(older.state, 'SUBMITTED');
-  assert.ok(messages[3].messageText.includes(a.id.slice(0, 8)));
+  assert.equal((await view(viewKey(messages[3]))).id, a.id);
   scenario = 'cloud-offline';
   const fallback = await anotherCopy();
   assert.equal(fallback.recovery_source, 'D1_FALLBACK');
@@ -472,12 +481,10 @@ try {
   assert.equal(messages.length, 5);
   assert.deepEqual([charges, issued], before);
   scenario = 'success';
-  const viewKey = (message) => message.messageText.match(/#v=([A-Za-z0-9_-]{22})$/)[1];
-  const view = (key, status = 200) => call('vouchers/view', null, { key }, status);
   await view('bad', 410);
   await view(viewKey(messages[2]), 410); // newer voucher has since expired
   await db.prepare('UPDATE recovery_links SET expires_at=1').run();
-  await view(viewKey(messages[3]), 410);
+  await view(viewKey(messages[4]), 410);
   // The operator links the original paid pilot. Its purchase SMS remains disabled.
   const originalPhone = '0782345678';
   await db

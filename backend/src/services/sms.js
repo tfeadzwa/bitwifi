@@ -21,7 +21,7 @@ export class InboxIQ {
     this.fetcher = fetcher;
   }
   async sendSMS(phone, messageText) {
-    if (!messageText || messageText.length > 160 || !/^[ -~]+$/.test(messageText))
+    if (typeof messageText !== 'string' || !/^[\n -~]{1,160}$/.test(messageText))
       throw Error('Use a short plain text SMS.');
     const response = await this.fetcher('https://api.inboxiq.co.zw/api/v1/send-sms', {
       method: 'POST',

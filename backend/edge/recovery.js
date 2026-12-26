@@ -5,7 +5,7 @@ import { all, body, cloud, digest, fail, first, ok, run, statement, unseal } fro
 import { duration, voucherTicket } from './voucher.js';
 
 // Only the SMS recipient gets this credential. Keep the order access token private.
-export async function recoveryKey(e, id) {
+export async function voucherViewKey(e, id) {
   const key = randomBytes(16).toString('base64url');
   await run(
     e,

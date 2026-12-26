@@ -2,7 +2,7 @@ import { InboxIQ } from '../src/services/sms.js';
 import { first, run, all, unseal, phoneHash, body, fail, ok } from './shared.js';
 import { normalizePhone } from '../src/services/orders.js';
 import { voucherSms } from './voucher.js';
-import { recoveryKey, selectRecovery } from './recovery.js';
+import { voucherViewKey, selectRecovery } from './recovery.js';
 
 export const smsEnabled = (e) =>
   [e.INBOXIQ_USERNAME, e.INBOXIQ_PASSWORD, e.INBOXIQ_API_KEY].every(
@@ -81,7 +81,8 @@ export async function sendVoucher(e, id, notificationId = null) {
     );
     const phone = unseal(e, order.phone_cipher, 'phone:' + id);
     const code = unseal(e, order.voucher_cipher, 'voucher:' + id);
-    const key = claimed.kind === 'RECOVERY' ? await recoveryKey(e, id) : null;
+    // A private download is optional. Still text the original code if the link write fails.
+    const key = await voucherViewKey(e, id).catch(() => null);
     const text = voucherSms(order, code, claimed.kind, key);
     const sender = new InboxIQ({
       username: e.INBOXIQ_USERNAME,

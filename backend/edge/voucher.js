@@ -4,18 +4,27 @@ export function duration(minutes) {
   return minutes + ' min';
 }
 
+function smsPackage(minutes) {
+  if (minutes % 10080 === 0) return minutes / 10080 + (minutes === 10080 ? ' Week' : ' Weeks');
+  if (minutes % 1440 === 0) return minutes / 1440 + (minutes === 1440 ? ' Day' : ' Days');
+  if (minutes % 60 === 0) return minutes / 60 + (minutes === 60 ? ' Hour' : ' Hours');
+  return minutes + (minutes === 1 ? ' Minute' : ' Minutes');
+}
+
 export function voucherSms(order, code, kind, key) {
-  if (kind === 'RECOVERY') {
-    if (!/^[A-Za-z0-9_-]{22}$/.test(key)) throw Error('Missing recovery key');
-    const text = `BIT-WiFi ${duration(order.minutes)}. Voucher: ${code}. `;
-    const details = `Order ${order.id.slice(0, 8)}. Copy, no new payment. `;
-    const link = 'View once (10 min): https://bitwifi.co.zw/#v=' + key;
-    return text + (text.length + details.length + link.length <= 160 ? details : '') + link;
-  }
-  const payment = 'Paid USD ' + (order.amount_cents / 100).toFixed(2);
-  const text = `BIT-WiFi: ${duration(order.minutes)}. ${payment}. Order ${order.id.slice(0, 8)}. Voucher: ${code}. Join BIT-WiFi and enter code.`;
-  const help = ' Help: 0783948647';
-  return text.length + help.length <= 160 ? text + help : text;
+  const purchase = kind === 'PURCHASE';
+  const title = purchase ? 'Payment successful!' : 'Voucher recovered!';
+  const price = purchase ? '\nPaid: $' + (order.amount_cents / 100).toFixed(2) : '';
+  const voucher = 'Voucher: ' + code;
+  const body = `BIT-WiFi\n${title}\n\n${voucher}\nPackage: ${smsPackage(order.minutes)}${price}`;
+  if (!key) return body;
+  if (!/^[A-Za-z0-9_-]{22}$/.test(key)) throw Error('Invalid voucher key');
+  const url = 'https://bitwifi.co.zw/#v=' + key;
+  const message = body + '\n\nView or download (10 min):\n' + url;
+  if (message.length <= 160) return message;
+  // Preserve the entire code and link even for a 48-character Ruijie voucher.
+  const compact = purchase ? 'BIT-WiFi' : 'BIT-WiFi recovered';
+  return `${compact}\n${voucher}\n${duration(order.minutes)}${price}\n\nView/download:\n${url}`;
 }
 
 export function voucherTicket(order, code) {
