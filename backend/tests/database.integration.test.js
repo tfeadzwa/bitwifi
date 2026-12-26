@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { createApp } from '../src/app.js';
@@ -11,10 +11,11 @@ test('PostgreSQL-compatible embedded SQL and API: catalog, duplicate order, call
   let server;
   try {
     await db.exec('CREATE TABLE schema_migrations (name text PRIMARY KEY)');
-    await db.exec(
-      await readFile(new URL('../database/migrations/001_initial.sql', import.meta.url), 'utf8'),
-    );
-    await db.query('INSERT INTO schema_migrations VALUES ($1)', ['001_initial.sql']);
+    const dir = new URL('../database/migrations/', import.meta.url);
+    for (const name of (await readdir(dir)).filter((file) => file.endsWith('.sql')).sort()) {
+      await db.exec(await readFile(new URL(name, dir), 'utf8'));
+      await db.query('INSERT INTO schema_migrations VALUES ($1)', [name]);
+    }
     let providerCalls = 0;
     let paid = false;
     const provider = {
@@ -39,7 +40,21 @@ test('PostgreSQL-compatible embedded SQL and API: catalog, duplicate order, call
     await new Promise((resolve) => server.once('listening', resolve));
     const base = 'http://127.0.0.1:' + server.address().port;
     const catalog = await (await fetch(base + '/api/v1/packages')).json();
-    assert.equal(catalog.packages.length, 7);
+    assert.deepEqual(
+      catalog.packages.map((pkg) => [pkg.id, pkg.durationMinutes, pkg.priceCents]),
+      [
+        ['30-minutes', 30, 25],
+        ['1-hour', 60, 35],
+        ['2-hours', 120, 150],
+        ['1-day', 1440, 50],
+        ['2-days', 2880, 100],
+        ['5-days', 7200, 200],
+        ['1-week', 10080, 300],
+        ['2-weeks', 20160, 500],
+        ['3-weeks', 30240, 700],
+        ['1-month', 43200, 1000],
+      ],
+    );
     const idempotencyKey = randomUUID();
     const post = (path, body, headers = {}) =>
       fetch(base + path, {
@@ -50,7 +65,7 @@ test('PostgreSQL-compatible embedded SQL and API: catalog, duplicate order, call
     const create = () =>
       post(
         '/api/v1/sandbox/orders',
-        { packageId: '1-hour', customerPhone: '0770000000', amountCents: 1 },
+        { packageId: '2-days', customerPhone: '0770000000', amountCents: 1 },
         { 'Idempotency-Key': idempotencyKey },
       );
     const responses = await Promise.all([create(), create()]);

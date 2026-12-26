@@ -4,7 +4,7 @@
 
 The project lives in mywork/bitwifi with backend code under backend. Work builds on existing GitHub main commit 0b477f3. That revision included the first catalog migration and a sandbox experiment. Its history, original SQL and diagnostic tests were kept.
 
-- Node 24, Express 5, PostgreSQL 18 on local port 55432. Separate bitwifi and bitwifi_test databases. Three migrations applied in development. Seven USD plans, including the 50-cent plan, with Family Wi-Fi outside checkout.
+- Node 24, Express 5, PostgreSQL 18 on local port 55432. Separate bitwifi and bitwifi_test databases. Four migrations applied in development. Ten USD plans from 30 minutes to 30 days, with Family Wi-Fi outside checkout.
 - Private order tokens, idempotent initiation, transactional inventory, payment history, independent verification, worker reconciliation, atomic allocation, retrieval, download, resend and a PostgreSQL SMS outbox. No browser dependency after submission.
 - Local admin and viewer access with expiring sessions, CSV fixture import, inventory thresholds, package changes, masked customer summaries, transaction and SMS history, simulated revenue and audit views.
 - OpenAPI and Postman generation, browser examples, startup and testing instructions in [README](README.md) and [docs](docs/API.md).

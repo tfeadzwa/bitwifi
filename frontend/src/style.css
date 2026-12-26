@@ -299,6 +299,7 @@ h3 { font-size: 1.35rem; letter-spacing: -.035em }
 #passes {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: clamp(.85rem, 1.5vw, 1.35rem);
 }
 .pass {
@@ -348,6 +349,7 @@ h3 { font-size: 1.35rem; letter-spacing: -.035em }
   color: var(--blue);
   transition: color .25s, background .25s, transform .3s var(--ease);
 }
+.family { grid-column: span 2 }
 .family .pass {
   color: white;
   background:

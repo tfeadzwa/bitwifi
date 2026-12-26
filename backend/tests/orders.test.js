@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 // Minimal in-memory database double: real PostgreSQL migration tests are separate.
 function fakeDb() {
   const rows = new Map();
-  const pkg = { id: '1-hour', price_cents: 100, currency: 'USD' };
+  const pkg = { id: '2-days', price_cents: 100, currency: 'USD' };
   return {
     rows,
     async query(sql, values = []) {
@@ -66,7 +66,7 @@ test('order submitted only once for duplicate idempotency key; separate verifica
     },
   });
   const request = {
-    packageId: '1-hour',
+    packageId: '2-days',
     customerPhone: '0770000000',
     idempotencyKey: randomUUID(),
   };
@@ -93,7 +93,7 @@ test('ambiguous gateway submission is never automatically retried', async () => 
     },
   });
   const request = {
-    packageId: '1-hour',
+    packageId: '2-days',
     customerPhone: '0770000000',
     idempotencyKey: randomUUID(),
   };

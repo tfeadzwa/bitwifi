@@ -34,26 +34,26 @@ try {
   assert.equal(data.paymentMode, 'mock');
   assert.equal(data.smsMode, 'mock');
   const { packages } = await request('/packages');
-  const pkg = packages.find((p) => p.id === '1-hour');
+  const pkg = packages.find((p) => p.id === '2-days');
   assert.ok(pkg?.ecocashUsdEligible);
   console.log('Catalog:', packages.length, 'plans. Selected', pkg.name, pkg.priceCents, 'cents.');
   // These inert fixtures have no network access value. Never overwrite a used fixture.
   await pool.query(
     `WITH batch AS (
- INSERT INTO voucher_batches(package_id,label) VALUES('1-hour','Local demo fixtures')
- ON CONFLICT(label) DO UPDATE SET label=excluded.label WHERE voucher_batches.package_id='1-hour' RETURNING id)
- INSERT INTO vouchers(batch_id,package_id,code) SELECT batch.id,'1-hour',unnest($1::text[]) FROM batch
+ INSERT INTO voucher_batches(package_id,label) VALUES('2-days','Local two-day demo fixtures')
+ ON CONFLICT(label) DO UPDATE SET label=excluded.label WHERE voucher_batches.package_id='2-days' RETURNING id)
+ INSERT INTO vouchers(batch_id,package_id,code) SELECT batch.id,'2-days',unnest($1::text[]) FROM batch
  ON CONFLICT(code) DO NOTHING`,
     [
       [
-        'TEST-DEMO-A',
-        'TEST-DEMO-B',
-        'TEST-DEMO-C',
-        'TEST-DEMO-D',
-        'TEST-DEMO-E',
-        'TEST-DEMO-F',
-        'TEST-DEMO-G',
-        'TEST-DEMO-H',
+        'TEST-DEMO-2D-A',
+        'TEST-DEMO-2D-B',
+        'TEST-DEMO-2D-C',
+        'TEST-DEMO-2D-D',
+        'TEST-DEMO-2D-E',
+        'TEST-DEMO-2D-F',
+        'TEST-DEMO-2D-G',
+        'TEST-DEMO-2D-H',
       ],
     ],
   );

@@ -10,7 +10,7 @@ The reusable adapter in backend/src/services/pesepay.js targets the [sandbox](ht
 4. Set PESEPAY_RESULT_URL to an approved HTTPS callback receiver for external testing. The local default cannot receive remote callbacks. No tunnel is configured. A rejected initiation without a reference needs manual review. When a reference is available, polling continues without a callback. Do not expose the rest of the API.
 5. Restore PAYMENT_MODE=mock after outstanding sandbox checks settle. The worker checks only orders of the active mode.
 
-The local single-payment policy accepts 100–50,000 USD cents for [EcoCash](https://developers.pesepay.com/payment-methods/ecocash/). The 50-cent plan stays visible. The sandbox can have different limits. Validate against the merchant environment before external testing. The [method discovery reference](https://developers.pesepay.com/api/get-payment-methods-by-currency/) lists a production URL. No production lookup is performed here.
+The local single-payment policy accepts 100–50,000 USD cents for [EcoCash](https://developers.pesepay.com/payment-methods/ecocash/). Plans below $1 stay visible for manual voucher enquiries. The sandbox can have different limits. Validate against the merchant environment before external testing. The [method discovery reference](https://developers.pesepay.com/api/get-payment-methods-by-currency/) lists a production URL. No production lookup is performed here.
 
 ## InboxIQ
 

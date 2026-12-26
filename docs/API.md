@@ -10,7 +10,7 @@ $api = 'http://127.0.0.1:3000/api/v1'
 $login = @{username='admin'; password=$credential.GetNetworkCredential().Password} | ConvertTo-Json
 $session = Invoke-RestMethod "$api/admin/auth/login" -Method Post -ContentType application/json -Body $login
 $headers = @{Authorization="Bearer $($session.data.token)"}
-$batch = @{label='Practice';packageId='1-hour';csv="code`nTEST-PRACTICE-A`nTEST-PRACTICE-B"} | ConvertTo-Json
+$batch = @{label='Practice';packageId='2-days';csv="code`nTEST-PRACTICE-A`nTEST-PRACTICE-B"} | ConvertTo-Json
 Invoke-RestMethod "$api/admin/vouchers/import" -Method Post -Headers $headers -ContentType application/json -Body $batch
 Invoke-RestMethod "$api/admin/vouchers/inventory" -Headers $headers
 Invoke-RestMethod "$api/admin/auth/logout" -Method Post -Headers $headers
@@ -25,7 +25,7 @@ Serve the client from an origin listed in CORS_ORIGINS. The default includes htt
 ```js
 const base = 'http://127.0.0.1:3000/api/v1'
 const packages = (await (await fetch(base + '/packages')).json()).packages
-const packageId = '1-hour'
+const packageId = '2-days'
 const methods = (await (await fetch(base + '/payment-methods?packageId=' + packageId)).json()).data
 if (!methods[0]?.enabled) throw Error('No supported payment method')
 const bytes = crypto.getRandomValues(new Uint8Array(32))

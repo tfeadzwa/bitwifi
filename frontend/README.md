@@ -11,7 +11,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Run `npm.cmd test` to build and run the Playwright checks with installed Chrome. Set `$env:BROWSER_CHANNEL = "msedge"` to use Edge instead. Tests use the repository’s first SQL migration to check the public prices. Use `npm.cmd run preview` to serve a completed build.
+Run `npm.cmd test` to build and run the Playwright checks with installed Chrome. Set `$env:BROWSER_CHANNEL = "msedge"` to use Edge instead. Tests check the public prices against the initial and updated SQL package migrations. Use `npm.cmd run preview` to serve a completed build.
 
 ## Welcome animation
 
@@ -46,7 +46,7 @@ For a manual upload, build locally and upload only the contents of `frontend/dis
 
 ## Before going live
 
-- Confirm the seven USD prices in `src/main.js`, voucher instructions and local support arrangements with the hotspot operator. Catalogue edits in the admin system do not automatically update this static page. Family Wi-Fi is quotation only.
+- Confirm the USD prices in `src/main.js`, voucher instructions and local support arrangements with the hotspot operator. Catalogue edits in the admin system do not automatically update this static page. Family Wi-Fi is quotation only.
 - Review the Pages preview on a physical phone and verify the success redirect above after setting up the custom domain.
 - Check sign-in, reconnect and expiry on the actual network. The connection badge checks whether the browser can retrieve this site's expected response on load and when its network state changes. It cannot identify a particular Wi-Fi network, verify a session, or measure remaining time. The Speed test link opens Cloudflare in a new tab.
 - Keep the local mock billing service private. The landing page never collects payment or issues vouchers.

@@ -75,7 +75,7 @@ test('PostgreSQL checkout with injected providers', async (t) => {
   };
   const password = secret();
   let admin;
-  const batch = { packageId: '1-hour', label: 'First', csv: 'code\nTEST-ONE' };
+  const batch = { packageId: '2-days', label: 'First', csv: 'code\nTEST-ONE' };
   await t.test('admin roles, authentication, CSV validation and rollback', async () => {
     assert.equal((await call('/admin/orders')).status, 401);
     for (const role of ['admin', 'viewer']) {
@@ -111,7 +111,7 @@ test('PostgreSQL checkout with injected providers', async (t) => {
     );
     assert.equal((await call('/packages/trial')).data.priceCents, 250);
   });
-  const body = { customerPhone: '0770000000', packageId: '1-hour' };
+  const body = { customerPhone: '0770000000', packageId: '2-days' };
   const key = randomUUID(),
     token = secret();
   let path, id;
@@ -245,13 +245,13 @@ test('PostgreSQL checkout with injected providers', async (t) => {
         ...batch,
         label: 'mock',
         csv: 'code\nTEST-OFFLINE',
-        packageId: '2-hours',
+        packageId: '5-days',
       });
       assert.equal(seeded.status, 201);
       const simulation = new Checkout(db, new MockPayments(), 'mock');
       const token = secret();
       const order = await simulation.create(
-        { packageId: '2-hours', customerPhone: '0770000006' },
+        { packageId: '5-days', customerPhone: '0770000006' },
         randomUUID(),
         token,
       );

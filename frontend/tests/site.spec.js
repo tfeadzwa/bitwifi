@@ -171,13 +171,18 @@ test('ordinary dates and reduced motion skip holiday assets', async ({ page }) =
   expect(requests).toHaveLength(0)
 })
 
-test('prices match all seven seeded packages and open the right voucher details', async ({ page }) => {
-  const sql = readFileSync('../backend/database/migrations/001_initial.sql', 'utf8')
-  const catalog = [...sql.matchAll(/\('[^']+', '([^']+)', (\d+), (\d+)\)/g)]
-  expect(catalog).toHaveLength(7)
+test('all public prices match the package migrations and WhatsApp voucher details', async ({ page }) => {
+  const catalog = new Map()
+  for (const file of ['001_initial.sql', '004_package_prices.sql']) {
+    const sql = readFileSync('../backend/database/migrations/' + file, 'utf8')
+    for (const [, id, duration, cents] of sql.matchAll(/\('([^']+)', '([^']+)', \d+, (\d+)\)/g)) {
+      catalog.set(id, { duration, cents })
+    }
+  }
+  expect(catalog.size).toBe(10)
   await page.goto('/#plans')
-  await expect(page.locator('#passes button')).toHaveCount(catalog.length)
-  for (const [, duration, , cents] of catalog) {
+  await expect(page.locator('#passes button')).toHaveCount(catalog.size)
+  for (const { duration, cents } of catalog.values()) {
     const card = page.locator('article').filter({ hasText: duration })
     await expect(card.locator('.pass-name')).toHaveText(duration)
     const price = '$' + (Number(cents) / 100).toFixed(2)

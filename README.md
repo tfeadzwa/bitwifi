@@ -29,7 +29,7 @@ Invoke-RestMethod http://127.0.0.1:3000/api/v1/packages
 npm.cmd run demo
 ```
 
-The demo adds eight fixed TEST-DEMO fixtures once, places a mock one-hour order, checks idempotent replay and waits for verification and simulated SMS. It compares the private voucher response and text download. Each run consumes one available test item and retains the simulated order. Checkout allows five orders per phone in five minutes. Import additional test inventory through the admin API when needed.
+The demo adds eight fixed TEST-DEMO fixtures once, places a mock two-day order, checks idempotent replay and waits for verification and simulated SMS. It compares the private voucher response and text download. Each run consumes one available test item and retains the simulated order. Checkout allows five orders per phone in five minutes. Import additional test inventory through the admin API when needed.
 
 To stop a foreground API, press Ctrl+C. To stop the isolated database after the API exits, use `npm.cmd run db:stop`. For development with automatic restarts use `npm.cmd run dev`.
 

@@ -11,15 +11,18 @@ const welcome = playWelcome(reduceMotion)
 const celebrate = prepareCelebration(reduceMotion, welcome)
 setupChatbot(reduceMotion)
 
-// Public catalogue mirrors backend/database/migrations/001_initial.sql.
+// Public catalogue mirrors the package migrations in backend/database/migrations.
 // Prices are USD cents. No calls to the development checkout service.
 const plans = [
-  { time: '30 minutes', cents: 50, icon: 'timer' },
-  { time: '1 hour', cents: 100, icon: 'clock-3' },
+  { time: '30 minutes', cents: 25, icon: 'timer' },
+  { time: '1 hour', cents: 35, icon: 'clock-3' },
   { time: '2 hours', cents: 150, icon: 'clock-plus' },
-  { time: '1 day', cents: 250, icon: 'sun' },
-  { time: '2 days', cents: 350, icon: 'sun-moon' },
-  { time: '1 week', cents: 500, icon: 'calendar-days' },
+  { time: '1 day', cents: 50, icon: 'sun' },
+  { time: '2 days', cents: 100, icon: 'sun-moon' },
+  { time: '5 days', cents: 200, icon: 'calendar-days' },
+  { time: '1 week', cents: 300, icon: 'calendar-days' },
+  { time: '2 weeks', cents: 500, icon: 'calendar-range' },
+  { time: '3 weeks', cents: 700, icon: 'calendar-range' },
   { time: '1 month', cents: 1000, icon: 'calendar-range' },
 ]
 

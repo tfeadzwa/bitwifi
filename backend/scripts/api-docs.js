@@ -35,7 +35,7 @@ const collection = {
   },
   variable: [
     { key: 'baseUrl', value: base },
-    { key: 'packageId', value: '1-hour' },
+    { key: 'packageId', value: '2-days' },
   ],
   item: [],
 };
@@ -157,7 +157,7 @@ const order = {
     data: {
       id: 'c7679c7a-e6a9-4379-b761-0218a56fb003',
       mode: 'mock',
-      packageId: '1-hour',
+      packageId: '2-days',
       amountCents: 100,
       currency: 'USD',
       state: 'AWAITING_VERIFICATION',
@@ -167,7 +167,7 @@ const order = {
 };
 post('/orders', 'Reserve and initiate payment', {
   ...order,
-  body: { packageId: '1-hour', customerPhone: '0777777777' },
+  body: { packageId: '2-days', customerPhone: '0777777777' },
   alsoCreated: true,
 });
 get('/orders/{id}', 'Read order', order);
@@ -204,7 +204,7 @@ for (const route of [
 post('/admin/vouchers/import', 'Import test inventory', {
   auth: 'admin',
   status: 201,
-  body: { label: 'First test batch', packageId: '1-hour', csv: 'code\nTEST-ONE\nTEST-TWO' },
+  body: { label: 'First test batch', packageId: '2-days', csv: 'code\nTEST-ONE\nTEST-TWO' },
 });
 const fields = {
   name: 'Trial',

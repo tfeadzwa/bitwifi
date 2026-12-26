@@ -10,7 +10,7 @@
     },
     {
       "key": "packageId",
-      "value": "1-hour"
+      "value": "2-days"
     }
   ],
   "item": [
@@ -83,7 +83,7 @@
         "url": "{{baseUrl}}/api/v1/orders",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"packageId\": \"1-hour\",\n  \"customerPhone\": \"0777777777\"\n}"
+          "raw": "{\n  \"packageId\": \"2-days\",\n  \"customerPhone\": \"0777777777\"\n}"
         }
       },
       "event": [
@@ -372,7 +372,7 @@
         "url": "{{baseUrl}}/api/v1/admin/vouchers/import",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"label\": \"First test batch\",\n  \"packageId\": \"1-hour\",\n  \"csv\": \"code\\nTEST-ONE\\nTEST-TWO\"\n}"
+          "raw": "{\n  \"label\": \"First test batch\",\n  \"packageId\": \"2-days\",\n  \"csv\": \"code\\nTEST-ONE\\nTEST-TWO\"\n}"
         }
       }
     },

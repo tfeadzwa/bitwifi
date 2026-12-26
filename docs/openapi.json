@@ -233,7 +233,7 @@
                   "data": {
                     "id": "c7679c7a-e6a9-4379-b761-0218a56fb003",
                     "mode": "mock",
-                    "packageId": "1-hour",
+                    "packageId": "2-days",
                     "amountCents": 100,
                     "currency": "USD",
                     "state": "AWAITING_VERIFICATION",
@@ -255,7 +255,7 @@
                   "data": {
                     "id": "c7679c7a-e6a9-4379-b761-0218a56fb003",
                     "mode": "mock",
-                    "packageId": "1-hour",
+                    "packageId": "2-days",
                     "amountCents": 100,
                     "currency": "USD",
                     "state": "AWAITING_VERIFICATION",
@@ -290,7 +290,7 @@
                 "properties": {
                   "packageId": {
                     "type": "string",
-                    "example": "1-hour"
+                    "example": "2-days"
                   },
                   "customerPhone": {
                     "type": "string",
@@ -333,7 +333,7 @@
                   "data": {
                     "id": "c7679c7a-e6a9-4379-b761-0218a56fb003",
                     "mode": "mock",
-                    "packageId": "1-hour",
+                    "packageId": "2-days",
                     "amountCents": 100,
                     "currency": "USD",
                     "state": "AWAITING_VERIFICATION",
@@ -387,7 +387,7 @@
                   "data": {
                     "id": "c7679c7a-e6a9-4379-b761-0218a56fb003",
                     "mode": "mock",
-                    "packageId": "1-hour",
+                    "packageId": "2-days",
                     "amountCents": 100,
                     "currency": "USD",
                     "state": "AWAITING_VERIFICATION",
@@ -1235,7 +1235,7 @@
                   },
                   "packageId": {
                     "type": "string",
-                    "example": "1-hour"
+                    "example": "2-days"
                   },
                   "csv": {
                     "type": "string",
