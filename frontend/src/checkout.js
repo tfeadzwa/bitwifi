@@ -169,26 +169,84 @@ export function setupCheckout(dialog) {
     if (!label) return
     const refresh = content.querySelector('.refresh-payment')
     refresh.disabled = busy
+    const retry = content.querySelector('.retry-payment')
+    if (retry) retry.disabled = busy
     label.textContent = busy
       ? 'Checking…'
       : 'Updated ' + new Date().toLocaleTimeString('en-GB', { hour12: false })
   }
+  function confirmRetry(order) {
+    if (checking || lastOrder?.id !== order.id) return
+    clearTimeout(timer)
+    const price = amount(order.amountCents)
+    screen(
+      'Retry EcoCash payment?',
+      'Request another ' +
+        price +
+        ' prompt on the number ending in ' +
+        order.lastFour +
+        '. The original payment is still being checked.',
+      Smartphone,
+      'slow',
+    )
+    const warning = document.createElement('p')
+    warning.className = 'retry-warning'
+    warning.textContent =
+      'Check your EcoCash balance and messages first. If you approved the first prompt or are unsure, go back. Approving both prompts could charge you twice.'
+    const label = document.createElement('label')
+    label.className = 'retry-consent'
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    label.append(box, 'I haven’t approved the payment or been debited.')
+    content.append(warning, label)
+    const submit = button('Send new prompt · ' + price, () => {
+      if (!box.checked || checking || submit.disabled) return
+      submit.disabled = true
+      screen(
+        'Checking your payment…',
+        'We’ll recheck the original payment before requesting a new EcoCash prompt. Approve only one prompt.',
+        Smartphone,
+        'waiting',
+      )
+      check({ orderId: order.id, notDebited: true })
+    })
+    submit.disabled = true
+    box.onchange = () => {
+      submit.disabled = !box.checked
+    }
+    button('Back to my order', resume, true)
+  }
   function waitForPayment(order) {
     const paid = order.state === 'PAID'
-    const seconds = elapsed()
+    const eligible = order.state === 'AWAITING_VERIFICATION' && Number.isFinite(order.retryAfterMs)
+    const seconds = eligible
+      ? Math.max(0, Math.floor((120000 - order.retryAfterMs) / 1000))
+      : elapsed()
     const delayed = seconds >= 90
-    const stage = delayed
-      ? paid
-        ? 'slow-voucher'
-        : 'slow-payment'
-      : paid
-        ? 'voucher'
-        : seconds >= 30
-          ? 'verifying'
-          : 'prompt'
+    const retryReady = eligible && order.retryAfterMs === 0
+    const stage = retryReady
+      ? 'retry'
+      : delayed
+        ? paid
+          ? 'slow-voucher'
+          : 'slow-payment'
+        : paid
+          ? 'voucher'
+          : seconds >= 30
+            ? 'verifying'
+            : 'prompt'
     if (content.querySelector('.pay-steps')?.dataset.stage !== stage) {
       const price = amount(order.amountCents)
-      if (delayed) {
+      if (retryReady) {
+        screen(
+          'Payment still pending',
+          'EcoCash hasn’t confirmed your ' +
+            price +
+            ' payment. If you approved it or were debited, wait for your voucher and don’t pay again.',
+          Clock3,
+          'slow',
+        )
+      } else if (delayed) {
         screen(
           paid ? 'Payment received' : 'Still waiting for EcoCash',
           paid
@@ -230,7 +288,21 @@ export function setupCheckout(dialog) {
       steps.dataset.stage = stage
       const info = document.createElement('p')
       info.className = 'payment-tip'
-      if (delayed) {
+      if (retryReady) {
+        info.textContent =
+          'Missed the prompt? Retry only if you weren’t debited. We’ll keep checking the original order.'
+      } else if (delayed && eligible) {
+        const until = Date.now() + order.retryAfterMs
+        const tick = () => {
+          const left = Math.ceil((until - Date.now()) / 1000)
+          info.textContent =
+            left > 0
+              ? 'If you haven’t been debited, you can retry in ' + left + 's.'
+              : 'Checking if you can retry…'
+        }
+        tick()
+        clock = setInterval(tick, 1000)
+      } else if (delayed) {
         info.textContent =
           order.smsStatus === 'DISABLED'
             ? 'Return to View my order in this tab to check again.'
@@ -243,12 +315,18 @@ export function setupCheckout(dialog) {
         clock = setInterval(tick, 1000)
       }
       content.append(info)
+      if (retryReady)
+        button('Retry EcoCash payment', () => confirmRetry(order)).classList.add('retry-payment')
       statusButton()
       if (delayed) button('Close and check later', () => dialog.close(), true)
       support(order.id)
     }
     feedback()
-    timer = setTimeout(() => check(), seconds >= 600 ? 60000 : delayed ? 15000 : 4000)
+    const interval = elapsed() >= 600 ? 60000 : delayed ? 15000 : 4000
+    timer = setTimeout(
+      () => check(),
+      eligible && !retryReady ? Math.min(interval, order.retryAfterMs) : interval,
+    )
   }
   async function check(data, manual = false) {
     if (checking || !token || !dialog.open) return
@@ -258,7 +336,10 @@ export function setupCheckout(dialog) {
     const active = () => current === version && dialog.open
     feedback(true)
     try {
-      const order = await request(data ? '' : '/current', data)
+      const order = await request(
+        data?.notDebited ? '/current/retry' : data ? '' : '/current',
+        data,
+      )
       // Keep a manual check visible even when D1 answers immediately.
       if (manual && order.state === 'AWAITING_VERIFICATION')
         await new Promise((resolve) => setTimeout(resolve, 450))
@@ -272,7 +353,7 @@ export function setupCheckout(dialog) {
         if (!active()) return
         screen(
           'Your Wi-Fi voucher',
-          'Enter this code on the BIT-WiFi sign-in page. Keep it private.',
+          'Enter this code on the BIT-WiFi sign-in page. Keep it private. Ignore any further payment prompts for this order.',
           CircleCheck,
           'complete',
         )
@@ -331,7 +412,20 @@ export function setupCheckout(dialog) {
       support(id)
     } catch (error) {
       if (!active()) return
-      if (error.rejected) {
+      if (data?.notDebited) {
+        screen(
+          'Checking your order',
+          error.rejected
+            ? error.message
+            : 'We couldn’t confirm the new prompt. We’ll check your existing orders. Do not pay again.',
+          Clock3,
+          'slow',
+        )
+        statusButton()
+        feedback()
+        support(data.orderId)
+        timer = setTimeout(() => check(), 2000)
+      } else if (error.rejected) {
         forget()
         screen('Checkout unavailable', error.message, CircleAlert, 'failed')
         button('Back to plans', () => dialog.close())

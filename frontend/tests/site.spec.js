@@ -117,6 +117,55 @@ test('EcoCash waits visibly, checks automatically, handles delays and shows a te
   await expect(page.locator('.resume-order')).toBeHidden()
 })
 
+test('wallet retry needs 120 seconds and explicit confirmation, then recovers both attempts', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 })
+  await page.addInitScript(() => sessionStorage.setItem('bitwifi-active-order', JSON.stringify({token:'d'.repeat(64),expires:Date.now()+86400000})))
+  const original={ id:'11111111-1111-1111-1111-111111111111',lastFour:'4567',state:'AWAITING_VERIFICATION',amountCents:25,createdAt:Date.now()-119000 }
+  const submissions=[]
+  let reads=0, paid=false
+  await page.route('**/api/v1/orders/**', route=>{
+    const req=route.request()
+    expect(req.headers().authorization).toBe('Bearer '+'d'.repeat(64))
+    if(req.method()==='POST'){
+      submissions.push(req)
+      return route.abort()
+    }
+    if(req.url().endsWith('/voucher')) return route.fulfill({json:{success:true,data:{code:'LATECODE'}}})
+    const data=paid?{...original,state:'PAID',voucherStatus:'ISSUED',smsStatus:'SUBMITTED'}:
+      submissions.length?{...original,id:'22222222-2222-2222-2222-222222222222',createdAt:Date.now(),retryOf:original.id,retryAfterMs:120000}:
+      {...original,retryAfterMs:reads++===0?1500:0}
+    return route.fulfill({json:{success:true,data}})
+  })
+  await page.goto('/#plans')
+  const retry=page.getByRole('button',{name:'Retry EcoCash payment'})
+  await expect(page.locator('.payment-tip')).toContainText('retry in')
+  await expect(retry).toHaveCount(0)
+  await expect(retry).toBeVisible()
+  if (process.env.CHECKOUT_PREVIEW) await page.screenshot({ path:'../backend/.local/retry-offer.png',animations:'disabled' })
+  await retry.click()
+  const send=page.getByRole('button',{name:'Send new prompt · USD $0.25'})
+  await expect(send).toBeDisabled()
+  await expect(page.locator('#terms')).toContainText('4567')
+  await page.getByText('Back to my order').click()
+  await retry.click()
+  expect(submissions.length).toBe(0)
+  await page.getByRole('checkbox').check()
+  if (process.env.CHECKOUT_PREVIEW) await page.screenshot({ path:'../backend/.local/retry-review.png',animations:'disabled' })
+  await send.click()
+  await expect(page.locator('#plan-heading')).toHaveText('Checking your order')
+  await page.reload()
+  await expect(page.locator('#plan-heading')).toHaveText('Check your phone')
+  await expect(retry).toHaveCount(0)
+  expect(submissions[0].url()).toMatch(/\/orders\/current\/retry$/)
+  expect(submissions[0].postDataJSON()).toEqual({orderId:original.id,notDebited:true})
+  expect(submissions[0].headers()['idempotency-key']).toHaveLength(36)
+  paid=true
+  await page.getByRole('button',{name:'Check status'}).click()
+  await expect(page.locator('output')).toHaveText('LATECODE')
+  await expect(retry).toHaveCount(0)
+  expect(submissions.length).toBe(1)
+})
+
 test('automatic status checks reveal a verified voucher without tapping refresh', async ({page})=>{
   let reads=0
   await page.addInitScript(() => sessionStorage.setItem('bitwifi-active-order', JSON.stringify({token:'a'.repeat(64),expires:Date.now()+86400000})))

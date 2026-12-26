@@ -53,6 +53,15 @@
 .last-update { color: var(--muted); font-size: .83rem; font-variant-numeric: tabular-nums }
 .payment-feedback .refresh-payment { margin: 0; padding: 0; width: auto; font-size: .9rem; gap: .35rem }
 .checkout button:disabled { opacity: .75; cursor: progress }
+.checkout .retry-warning { background: #fff7e7; color: #674200; font-size: .94rem; padding: .85rem 1rem; border-radius: 14px }
+.checkout .retry-consent { display: flex; gap: .75rem; margin: 1.1rem 0; line-height: 1.45; align-items: center; cursor: pointer }
+.checkout .retry-consent input { width: 22px; height: 22px; flex: none; accent-color: var(--blue); margin: 0; padding: 0 }
+.checkout .retry-consent + button { padding-inline: .5rem }
+.checkout .retry-consent + button:disabled { cursor: not-allowed; background: #e4edf5; color: #465e74 }
+.checkout .retry-payment { margin: .8rem 0 .25rem; padding-inline: .4rem }
+@media (max-height: 830px) {
+  .pay-steps[data-stage="retry"] { display: none }
+}
 .refresh-payment svg { width: 16px; height: 16px }
 .refresh-payment:disabled svg { animation: pay-spin .8s linear infinite }
 @keyframes pay-spin { to { transform: rotate(360deg) } }

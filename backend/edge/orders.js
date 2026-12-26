@@ -14,6 +14,7 @@ import {
   ok,
   headers,
   same,
+  digest,
 } from './shared.js';
 import { classifyVerification, verifiedLivePayment } from '../src/services/verification.js';
 import { ecocashLimits } from '../src/services/pesepay.js';
@@ -22,6 +23,7 @@ import { NotSubmitted } from '../src/services/ruijie.js';
 import { normalizePhone, isUuid } from '../src/services/orders.js';
 import { sendVoucher, smsEnabled, processMessages } from './sms.js';
 
+const retryDelay = 120000;
 export const summary = (o) => ({
   id: o.id,
   mode: 'live',
@@ -30,6 +32,12 @@ export const summary = (o) => ({
   currency: o.currency,
   state: o.state,
   createdAt: o.created_at,
+  lastFour: o.last_four,
+  retryOf: o.retry_of,
+  retryAfterMs:
+    o.state === 'AWAITING_VERIFICATION' && o.provider_status !== 'PARTIALLY_PAID'
+      ? Math.max(0, o.created_at + retryDelay - Date.now())
+      : null,
   failure: o.state === 'FAILED' ? o.provider_status : null,
   voucherStatus: o.voucher_status,
   smsStatus: o.sms_state || (o.sms_requested ? 'WAITING' : 'DISABLED'),
@@ -40,11 +48,32 @@ function replay(row, hash, phone, packageId) {
     fail(409, 'Conflicting order.');
   return ok(summary(row));
 }
-export async function purchase(req, e, ctx) {
+export async function purchase(req, e, ctx, retry = false) {
   if (e.CHECKOUT_ENABLED !== 'true') fail(403, 'New purchases are closed.');
-  const hash = token(req),
+  const owner = token(req),
     key = req.headers.get('idempotency-key')?.toLowerCase();
-  const input = await body(req);
+  let input = await body(req);
+  let parent = null;
+  if (retry) {
+    if (!isUuid(input.orderId) || input.notDebited !== true || Object.keys(input).length !== 2)
+      fail(400, 'Confirm you have not been debited.');
+    parent = await first(
+      e,
+      `SELECT * FROM orders WHERE id=? AND source='checkout'
+      AND (token_hash=? OR checkout_hash=?)`,
+      input.orderId,
+      owner,
+      owner,
+    );
+    if (!parent) fail(404, 'Order unavailable.');
+    input = {
+      packageId: parent.package_id,
+      priceCents: parent.amount_cents,
+      customerPhone: unseal(e, parent.phone_cipher, 'phone:' + parent.id),
+    };
+  }
+  // Each attempt has a unique row. Only the original bearer token can read the group.
+  const hash = parent ? digest('retry:' + owner + ':' + parent.id) : owner;
   if (
     !isUuid(key) ||
     typeof input.packageId !== 'string' ||
@@ -64,12 +93,22 @@ export async function purchase(req, e, ctx) {
   const existing = () => first(e, 'SELECT * FROM orders WHERE idempotency_key=?', key);
   const previous = await existing();
   if (previous) return replay(previous, hash, ph, input.packageId);
+  if (parent) {
+    if (
+      parent.state !== 'AWAITING_VERIFICATION' ||
+      parent.created_at + retryDelay > Date.now() ||
+      parent.provider_status === 'PARTIALLY_PAID' ||
+      (await first(e, 'SELECT id FROM orders WHERE retry_of=?', parent.id))
+    )
+      fail(409, 'Check your current payment before retrying.');
+  }
   const p = await first(
     e,
     'SELECT * FROM wifi_packages WHERE id=? AND active AND visible',
     input.packageId,
   );
-  if (!p || input.priceCents !== p.price_cents) fail(409, 'Refresh the plan and price.');
+  if (!p || input.priceCents !== p.price_cents || (parent && parent.minutes !== p.duration_minutes))
+    fail(409, 'Refresh the plan and price.');
   const [limits, profiles] = await Promise.all([
     ecocashLimits(),
     cloud(e).profiles(e.RUIJIE_GROUP_ID),
@@ -77,6 +116,23 @@ export async function purchase(req, e, ctx) {
   const { profile } = matchProfile(p, profiles);
   if (!profile || p.price_cents < limits.min || p.price_cents > limits.max)
     fail(409, 'Package unavailable.');
+  if (parent) {
+    const pending = await all(
+      e,
+      `SELECT id FROM orders WHERE (token_hash=? OR checkout_hash=?)
+      AND state='AWAITING_VERIFICATION' ORDER BY created_at DESC`,
+      owner,
+      owner,
+    );
+    if (pending[0]?.id !== parent.id) fail(409, 'Check your current order.');
+    for (const attempt of pending) {
+      if (!(await processDue(e, attempt.id, true)))
+        fail(
+          409,
+          'Payment status changed or could not be verified. Check your order before retrying.',
+        );
+    }
+  }
   const payment = provider(e, {
     limits,
     approval: { phone, cents: p.price_cents },
@@ -88,11 +144,16 @@ export async function purchase(req, e, ctx) {
   const claim = await first(
     e,
     `INSERT INTO orders(id,source,token_hash,idempotency_key,phone_hash,last_four,phone_cipher,
- package_id,minutes,amount_cents,group_id,user_group_id,profile_id,created_at,state,voucher_status,due,sms_requested)
- SELECT ?,'checkout',?,?,?,?,?,id,duration_minutes,price_cents,?,?,?,?, 'SUBMITTING','WAITING',?,?
+ package_id,minutes,amount_cents,group_id,user_group_id,profile_id,created_at,state,voucher_status,due,sms_requested,retry_of,checkout_hash)
+ SELECT ?,'checkout',?,?,?,?,?,id,duration_minutes,price_cents,?,?,?,?, 'SUBMITTING','WAITING',?,?,?,?
  FROM wifi_packages WHERE id=? AND revision=? AND active AND visible
  AND (SELECT count(*) FROM orders WHERE phone_hash=? AND created_at>?)<5
- AND NOT EXISTS (SELECT 1 FROM orders WHERE phone_hash=? AND created_at>? AND state IN ('SUBMITTING','AWAITING_VERIFICATION'))
+ AND NOT EXISTS (SELECT 1 FROM orders WHERE phone_hash=? AND created_at>? AND state IN ('SUBMITTING','AWAITING_VERIFICATION')
+   AND (? IS NULL OR created_at>? OR state='SUBMITTING' OR coalesce(checkout_hash,token_hash)<>?))
+ AND (? IS NULL OR (
+   EXISTS (SELECT 1 FROM orders WHERE id=? AND state='AWAITING_VERIFICATION' AND created_at<=?)
+   AND NOT EXISTS (SELECT 1 FROM orders WHERE (token_hash=? OR checkout_hash=?)
+      AND (state IN ('PAID','SUBMITTING','REVIEW_REQUIRED') OR provider_status='PARTIALLY_PAID'))))
  ON CONFLICT DO NOTHING RETURNING id`,
     id,
     hash,
@@ -106,12 +167,22 @@ export async function purchase(req, e, ctx) {
     now,
     now + 120000,
     +smsEnabled(e),
+    parent?.id ?? null,
+    parent ? owner : null,
     p.id,
     p.revision,
     ph,
     now - 300000,
     ph,
     now - 300000,
+    parent?.id ?? null,
+    now - retryDelay,
+    owner,
+    parent?.id ?? null,
+    parent?.id ?? null,
+    now - retryDelay,
+    owner,
+    owner,
   );
   if (!claim) {
     const prior = await existing();
@@ -149,16 +220,16 @@ export async function purchase(req, e, ctx) {
   return ok(summary(row), 201);
 }
 
-export async function processDue(e, id) {
+export async function processDue(e, id, beforeRetry = false) {
   const now = Date.now();
   // A stale write is never re-sent. Only status reads are safe to retry.
   const o = await first(
     e,
     `UPDATE orders SET due=?,checks=checks+1 WHERE id=? AND due<=?
  AND state='AWAITING_VERIFICATION' RETURNING *`,
-    now + 90000,
+    now + 120000,
     id,
-    now,
+    beforeRetry ? now + 60000 : now,
   );
   if (o) {
     let result;
@@ -180,7 +251,19 @@ export async function processDue(e, id) {
       const age = now - o.created_at;
       if (age < 86400000) {
         const delay = age < 120000 ? 3000 : age < 900000 ? 12000 : 60000;
-        await save('due=?', Date.now() + delay);
+        const partial =
+          result?.transactionStatus === 'PARTIALLY_PAID' || o.provider_status === 'PARTIALLY_PAID';
+        const updated = await save(
+          'due=?,provider_status=?',
+          Date.now() + delay,
+          partial ? 'PARTIALLY_PAID' : null,
+        );
+        return (
+          beforeRetry &&
+          updated.meta.changes === 1 &&
+          !partial &&
+          ['INITIATED', 'PROCESSING', 'PENDING'].includes(result?.transactionStatus)
+        );
       } else await save("state='REVIEW_REQUIRED',due=NULL,review_stage='timeout'");
       return;
     }
@@ -274,14 +357,19 @@ export async function signal(req, e, ctx) {
   return ok({ accepted: true }, 202);
 }
 export async function retrieve(req, e, ctx, id, action) {
-  const o = await first(
-    e,
-    `SELECT o.*,n.state AS sms_state FROM orders o LEFT JOIN notifications n ON n.order_id=o.id AND n.kind='PURCHASE'
-    WHERE o.token_hash=? AND o.source='checkout' AND (?='current' OR o.id=?)`,
-    token(req),
-    id,
-    id,
-  );
+  const owner = token(req);
+  const lookup = () =>
+    first(
+      e,
+      `SELECT o.*,n.state AS sms_state FROM orders o LEFT JOIN notifications n ON n.order_id=o.id AND n.kind='PURCHASE'
+    WHERE (o.token_hash=? OR o.checkout_hash=?) AND o.source='checkout' AND (?='current' OR o.id=?)
+    ORDER BY (o.state='PAID') DESC,o.created_at DESC LIMIT 1`,
+      owner,
+      owner,
+      id,
+      id,
+    );
+  const o = await lookup();
   if (!o) fail(404, 'Order unavailable.');
   if (!action || action === 'status') {
     // "current" is a token lookup alias. Only the resolved order UUID can claim work.
@@ -295,12 +383,7 @@ export async function retrieve(req, e, ctx, id, action) {
       ctx.waitUntil(work);
       // Return fast provider outcomes immediately. Issuance and SMS can finish after the response.
       await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 1800))]);
-      const fresh = await first(
-        e,
-        `SELECT o.*,n.state AS sms_state FROM orders o
-        LEFT JOIN notifications n ON n.order_id=o.id AND n.kind='PURCHASE' WHERE o.id=?`,
-        o.id,
-      );
+      const fresh = await lookup();
       return ok(summary(fresh));
     }
     return ok(summary(o));

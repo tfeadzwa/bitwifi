@@ -121,9 +121,9 @@ async function route(req, e, ctx) {
         : ok(item);
     }
   }
-  if (path === 'orders' && method === 'POST') {
+  if ((path === 'orders' || path === 'orders/current/retry') && method === 'POST') {
     if (!(await e.ORDER_LIMIT.limit({ key })).success) fail(429, 'Try later.');
-    return purchase(req, e, ctx);
+    return purchase(req, e, ctx, path === 'orders/current/retry');
   }
   const match =
     /^orders\/(current|[a-f0-9-]{36})(?:\/(status|voucher|voucher\/download|voucher\/resend))?$/.exec(

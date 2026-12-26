@@ -63,7 +63,13 @@ const mf = new Miniflare(
         compatibilityDate: config.compatibility_date,
         compatibilityFlags: config.compatibility_flags,
         bindings: env,
-        ratelimits: Object.fromEntries(config.ratelimits.map(({ name, ...r }) => [name, r])),
+        // The isolated suite simulates several buyers behind the same test IP.
+        ratelimits: Object.fromEntries(
+          config.ratelimits.map(({ name, ...r }) => [
+            name,
+            name === 'ORDER_LIMIT' ? { ...r, simple: { ...r.simple, limit: 50 } } : r,
+          ]),
+        ),
         d1Databases: ['DB'],
         durableObjects: { CHECKOUT: { className: 'PilotCheckout', useSQLite: true } },
         outboundService: async (req) => {
@@ -180,7 +186,13 @@ async function call(path, auth, data, status = 200, key, method) {
 }
 try {
   const db = await mf.getD1Database('DB', 'billing');
-  const schema = ['0001_billing', '0002_support', '0003_sms', '0004_recovery']
+  const schema = [
+    '0001_billing',
+    '0002_support',
+    '0003_sms',
+    '0004_recovery',
+    '0005_payment_retries',
+  ]
     .map((n) => readFileSync('edge/migrations/' + n + '.sql', 'utf8'))
     .join('\n');
   for (const chunk of schema.split(
@@ -370,6 +382,111 @@ try {
   );
   assert.deepEqual([charges, issued], before);
   await call('vouchers/recover', null, { customerPhone: order.customerPhone }, 429);
+  async function pendingOrder(customerPhone) {
+    scenario = 'PROCESSING';
+    const access = secret();
+    const current = await call('orders', access, { ...order, customerPhone }, 201, randomUUID());
+    await waitUntilProcessing(current.id);
+    assert.ok(current.retryAfterMs > 0);
+    return { access, orderId: current.id };
+  }
+  async function waitUntilProcessing(id) {
+    for (let i = 0; i < 50; i++) {
+      const saved = await db
+        .prepare('SELECT checks,due,state FROM orders WHERE id=?')
+        .bind(id)
+        .first();
+      if (saved.checks && saved.state === 'AWAITING_VERIFICATION' && saved.due < Date.now() + 10000)
+        return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw Error('Expected a pending payment');
+  }
+  const ageOrder = async (id) =>
+    db
+      .prepare('UPDATE orders SET created_at=? WHERE id=?')
+      .bind(Date.now() - 120001, id)
+      .run();
+  const { access, orderId } = await pendingOrder('0780123456');
+  const attempt = { orderId, notDebited: true };
+  const retryPath = 'orders/current/retry';
+  const retryKey = randomUUID();
+  const initial = charges;
+  await call(retryPath, access, attempt, 409, randomUUID());
+  await ageOrder(orderId);
+  await call(retryPath, secret(), attempt, 404, randomUUID());
+  await call(retryPath, access, { orderId }, 400, randomUUID());
+  await call(retryPath, access, { ...attempt, customerPhone: '0781234567' }, 400, randomUUID());
+  await call('orders', secret(), { ...order, customerPhone: '0780123456' }, 409, randomUUID());
+  assert.equal(charges, initial);
+  assert.equal((await call('orders/current', access)).retryAfterMs, 0);
+  const retryKeys = [retryKey, randomUUID()];
+  const attempts = await Promise.all(
+    retryKeys.map((k) => call(retryPath, access, attempt, [201, 409], k)),
+  );
+  const child = attempts.find((a) => a.id);
+  assert.equal(child.retryOf, orderId);
+  assert.equal(child.lastFour, '3456');
+  assert.equal((await call('orders/current', access)).id, child.id);
+  assert.equal((await call('orders/' + orderId, access)).state, 'AWAITING_VERIFICATION');
+  assert.equal(
+    (await call(retryPath, access, attempt, 200, retryKeys[attempts.indexOf(child)])).id,
+    child.id,
+  );
+  await call(retryPath, access, attempt, 409, randomUUID());
+  assert.equal(charges, initial + 1);
+  // The abandoned prompt can still settle. The paid attempt takes precedence.
+  await waitUntilProcessing(child.id);
+  scenario = 'success';
+  await db.prepare('UPDATE orders SET due=1 WHERE id=?').bind(orderId).run();
+  await call('orders/' + orderId, access);
+  await waitForSms(access, 'SUBMITTED');
+  assert.equal((await call('orders/current', access)).id, orderId);
+  assert.equal((await call('orders/' + orderId + '/voucher', access)).code, 'SAMPLE1');
+  assert.equal(messages.at(-1).destination, '263780123456');
+  const late = await pendingOrder('0780123457');
+  await ageOrder(late.orderId);
+  scenario = 'success';
+  await call(
+    retryPath,
+    late.access,
+    { orderId: late.orderId, notDebited: true },
+    409,
+    randomUUID(),
+  );
+  await waitForSms(late.access, 'SUBMITTED');
+  assert.equal(charges, initial + 2);
+  const partial = await pendingOrder('0780123458');
+  await ageOrder(partial.orderId);
+  scenario = 'PARTIALLY_PAID';
+  await call(
+    retryPath,
+    partial.access,
+    { orderId: partial.orderId, notDebited: true },
+    409,
+    randomUUID(),
+  );
+  assert.equal((await call('orders/current', partial.access)).retryAfterMs, null);
+  assert.equal(charges, initial + 3);
+  const buyer = await pendingOrder('0780123459');
+  await ageOrder(buyer.orderId);
+  const second = await call(
+    retryPath,
+    buyer.access,
+    { orderId: buyer.orderId, notDebited: true },
+    201,
+    randomUUID(),
+  );
+  await waitUntilProcessing(second.id);
+  await db.prepare('UPDATE orders SET due=1 WHERE id=?').bind(buyer.orderId).run();
+  scenario = 'TIME_OUT';
+  assert.equal((await call('orders/' + buyer.orderId, buyer.access)).state, 'FAILED');
+  scenario = 'success';
+  await db.prepare('UPDATE orders SET due=1 WHERE id=?').bind(second.id).run();
+  await waitForSms(buyer.access, 'SUBMITTED');
+  assert.equal((await call('orders/current', buyer.access)).id, second.id);
+  assert.equal(messages.at(-1).destination, '263780123459');
+  assert.equal(charges, initial + 5);
   for (const path of [
     'orders',
     'payments',
