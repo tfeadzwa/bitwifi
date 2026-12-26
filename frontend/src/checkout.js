@@ -525,7 +525,7 @@ export function setupCheckout(dialog) {
     document.querySelector('#support').close()
     screen(
       'Recover my voucher',
-      'Enter the EcoCash number used to pay online. We’ll text your latest paid voucher from the past 30 days to that number.',
+      'Enter the EcoCash number used to pay online. We’ll check your vouchers from the past 30 days and text the latest usable code to that number.',
       MessageSquareText,
     )
     content.innerHTML =
@@ -563,7 +563,7 @@ export function setupCheckout(dialog) {
         if (current !== version || !dialog.open) return
         screen(
           'Check your messages',
-          'If a paid voucher matches the number ending in ' +
+          'If we find an eligible voucher for the number ending in ' +
             customerPhone.slice(-4) +
             ', we request SMS delivery right away. The original expiry still applies.',
           MessageSquareText,
@@ -571,7 +571,7 @@ export function setupCheckout(dialog) {
         )
         const note = document.createElement('p')
         note.textContent =
-          'No SMS? Expired payment prompts have no voucher. For pilot purchases, older vouchers or missing messages, contact us below.'
+          'No SMS? Expired payment prompts have no voucher. Expired or disabled codes are skipped. For help, contact us below.'
         content.append(note)
         button('Done', () => dialog.close())
         support(null, true)
@@ -629,7 +629,7 @@ export function setupCheckout(dialog) {
           price +
           ' using EcoCash ' +
           customerPhone +
-          '. Check fees and enter your PIN only on your phone.',
+          '. We save this number with your voucher in Ruijie Cloud for support and recovery. Check fees and enter your PIN only on your phone.',
       )
       button('Pay ' + price, () => {
         if (token) return

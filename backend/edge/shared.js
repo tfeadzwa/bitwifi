@@ -48,8 +48,9 @@ export function unseal(e, data, context) {
   cipher.setAuthTag(bytes.subarray(-16));
   return Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]).toString('utf8');
 }
-export function cloud(e) {
+export function cloud(e, signal) {
   return createRuijie({
+    signal,
     appid: e.RUIJIE_APP_ID,
     secret: e.RUIJIE_SECRET,
     issuanceGroup: e.RUIJIE_GROUP_ID,

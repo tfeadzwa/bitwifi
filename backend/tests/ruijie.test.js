@@ -1,6 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRuijie } from '../src/services/ruijie.js';
+import { inspectVoucher } from '../edge/recovery.js';
+
+test('recovery validates ownership, status, disablement, usage and absolute expiry', () => {
+  const order = { voucher_id: 'one', profile_id: 'p', phone: '0781234567', code: 'CODE1' };
+  const valid = {
+    uuid: 'one',
+    voucherCode: 'CODE1',
+    profileId: 'p',
+    phone: '+263781234567',
+    status: '1',
+    disableStatus: 0,
+  };
+  const check = (fields) => inspectVoucher(order, { ...valid, ...fields }, 1000).state;
+  assert.equal(check({}), 'USABLE');
+  assert.equal(check({ phone: '', status: 2, expiryTime: '1001' }), 'USABLE');
+  for (const fields of [
+    { phone: '0781234568' },
+    { phone: 'invalid' },
+    { uuid: 'other' },
+    { voucherCode: 'other' },
+    { profileId: 'other' },
+  ])
+    assert.equal(check(fields), 'MISMATCH');
+  assert.equal(check({ disableStatus: 1 }), 'DISABLED');
+  assert.equal(check({ status: '3' }), 'EXPIRED');
+  assert.equal(check({ status: 2, expiryTime: 1000 }), 'EXPIRED');
+  assert.equal(check({ status: 2, usedTime: 30, timePeriod: 30 }), 'EXPIRED');
+  assert.equal(check({ expiryTime: 'not a timestamp' }), 'UNKNOWN');
+  assert.equal(check({ status: 4 }), 'UNKNOWN');
+});
 
 function setup(...bodies) {
   const calls = [];

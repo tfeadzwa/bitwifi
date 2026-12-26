@@ -5,6 +5,7 @@ const login = 'oauth20/client/access_token?token=d63dss0a81e4415a889ac5b78fsc904
 const base = 'https://cloud-eu.ruijienetworks.com/service/api/';
 
 export class CloudError extends Error {}
+export class CloudUnavailable extends CloudError {}
 export class NotSubmitted extends CloudError {}
 function valid(condition, message = 'Unexpected Ruijie response') {
   if (!condition) throw new CloudError(message);
@@ -31,6 +32,7 @@ export function createRuijie({
   fetcher = fetch,
   now = Date.now,
   issuanceGroup,
+  signal,
 }) {
   valid(appid && secret && typeof charge === 'function', 'Missing Ruijie backend configuration');
   let current,
@@ -50,13 +52,16 @@ export function createRuijie({
         headers: { 'content-type': 'application/json' },
         body: body ? JSON.stringify(body) : undefined,
         redirect: 'error',
-        signal: AbortSignal.timeout(15000),
+        signal: signal ?? AbortSignal.timeout(15000),
       });
+      if (response.status === 429 || response.status >= 500)
+        throw new CloudUnavailable('Ruijie service unavailable');
       valid(response.status === 200, 'Ruijie HTTP ' + response.status);
       return await response.json();
     } catch (e) {
       if (e instanceof CloudError) throw e;
-      throw new CloudError('Ruijie unreachable or invalid JSON');
+      if (e instanceof SyntaxError) throw new CloudError('Invalid Ruijie JSON');
+      throw new CloudUnavailable('Ruijie unreachable');
     }
   }
   async function token() {
@@ -85,7 +90,50 @@ export function createRuijie({
     check(response);
     return response;
   }
+  async function* voucherPages(id) {
+    const seen = new Set();
+    let start = 0,
+      total;
+    do {
+      const { voucherData } = await read('open/auth/voucher/getList/' + groupId(id), {
+        start,
+        pageSize: 200,
+      });
+      check(voucherData);
+      const { list, count } = voucherData;
+      valid(
+        number(count) !== null && Array.isArray(list) && list.length <= 200,
+        'Invalid voucher list',
+      );
+      if (!start) total = Number(count);
+      valid(total <= 10000, 'Inventory exceeds 10,000 voucher sync limit');
+      valid(
+        total === Number(count) && start + list.length <= total && (list.length || !total),
+        'Inventory changed during sync',
+      );
+      for (const v of list) {
+        valid(
+          typeof v.uuid === 'string' && v.uuid && !seen.has(v.uuid),
+          'Duplicate or missing voucher ID',
+        );
+        seen.add(v.uuid);
+      }
+      yield list;
+      start += list.length;
+    } while (start < total);
+  }
   return {
+    // Only inspect vouchers owned by this wallet. Never put codes or phones in URLs.
+    async checkVouchers(id, ids, inspect) {
+      valid(groupId(id) === groupId(issuanceGroup), 'Wrong recovery project');
+      const pending = new Set(ids);
+      for await (const list of voucherPages(id)) {
+        for (const v of list) {
+          if (pending.delete(v.uuid)) inspect(v);
+        }
+        if (!pending.size) break;
+      }
+    },
     async projects() {
       const { groups } = await read('group/single/tree', { depth: 'BUILDING' });
       const projects = [];
@@ -149,6 +197,8 @@ export function createRuijie({
         profiles,
       );
       valid(profile && profile.id === groupId(job.user_group_id), 'Ruijie policy changed');
+      if (job.customerPhone !== undefined)
+        valid(/^07[789]\d{7}$/.test(job.customerPhone), 'Invalid voucher phone');
       const response = await send(
         'open/auth/voucher/create/' + id,
         { access_token: access },
@@ -156,6 +206,7 @@ export function createRuijie({
           quantity: 1,
           profile: profile.profileId,
           userGroupId: profile.id,
+          phone: job.customerPhone,
           comment: job.order_id,
         },
       );
@@ -188,7 +239,6 @@ export function createRuijie({
         unmatched: 0,
         byProfile: [],
       };
-      const seen = new Set();
       const counts = profiles.map(({ profileId }) => ({
         profileId,
         unused: 0,
@@ -196,32 +246,9 @@ export function createRuijie({
         expired: 0,
         unknown: 0,
       }));
-      let start = 0;
-      do {
-        const { voucherData } = await read('open/auth/voucher/getList/' + groupId(id), {
-          start,
-          pageSize: 200,
-        });
-        check(voucherData);
-        const { list, count } = voucherData;
-        valid(
-          number(count) !== null && Array.isArray(list) && list.length <= 200,
-          'Invalid voucher list',
-        );
-        if (!start) summary.total = Number(count);
-        valid(summary.total <= 10000, 'Inventory exceeds 10,000 voucher sync limit');
-        valid(
-          summary.total === Number(count) &&
-            start + list.length <= summary.total &&
-            (list.length || !summary.total),
-          'Inventory changed during sync',
-        );
+      for await (const list of voucherPages(id)) {
+        summary.total += list.length;
         for (const v of list) {
-          valid(
-            typeof v.uuid === 'string' && v.uuid && !seen.has(v.uuid),
-            'Duplicate or missing voucher ID',
-          );
-          seen.add(v.uuid);
           const state = { 1: 'unused', 2: 'inUse', 3: 'expired' }[number(v.status)] ?? 'unknown';
           summary[state]++;
           const profile = profiles.filter((p) =>
@@ -230,8 +257,7 @@ export function createRuijie({
           if (profile.length === 1) counts[profiles.indexOf(profile[0])][state]++;
           else summary.unmatched++;
         }
-        start += list.length;
-      } while (start < summary.total);
+      }
       summary.byProfile = counts;
       return summary;
     },

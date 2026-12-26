@@ -2,6 +2,7 @@ import { InboxIQ } from '../src/services/sms.js';
 import { first, run, all, unseal, phoneHash, body, fail, ok } from './shared.js';
 import { normalizePhone } from '../src/services/orders.js';
 import { voucherSms } from './voucher.js';
+import { selectRecovery } from './recovery.js';
 
 export const smsEnabled = (e) =>
   [e.INBOXIQ_USERNAME, e.INBOXIQ_PASSWORD, e.INBOXIQ_API_KEY].every(
@@ -68,6 +69,10 @@ export async function sendVoucher(e, id, notificationId = null) {
     reference = null,
     status = null;
   try {
+    if (claimed.kind === 'RECOVERY') {
+      id = await selectRecovery(e, id, claimed.id);
+      if (!id) return;
+    }
     const order = await first(
       e,
       "SELECT id,phone_cipher,voucher_cipher,amount_cents,minutes FROM orders WHERE id=? AND source='checkout' AND sms_requested=1 AND state='PAID' AND voucher_status='ISSUED'",

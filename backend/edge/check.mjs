@@ -48,6 +48,7 @@ let charges = 0,
   scenario = 'success';
 const payments = new Map([['pilot', pilot.id]]);
 const messages = [];
+const issuedVouchers = [];
 const script =
   readFileSync('edge/.local/edge-build/worker.js', 'utf8') +
   '\nPilotCheckout.prototype.fetch = async function(){return Response.json(' +
@@ -102,8 +103,13 @@ const mf = new Miniflare(
             ]);
           if (path.endsWith('/access_token'))
             return Response.json({ code: 0, accessToken: 'fake' });
-          if (path.endsWith('/getList/42'))
-            return Response.json({ code: 0, voucherData: { code: 0, count: 0, list: [] } });
+          if (path.endsWith('/getList/42')) {
+            if (scenario === 'cloud-offline') return new Response('unavailable', { status: 503 });
+            return Response.json({
+              code: 0,
+              voucherData: { code: 0, count: issuedVouchers.length, list: issuedVouchers },
+            });
+          }
           if (path.endsWith('/list/42'))
             return Response.json({
               code: 0,
@@ -139,7 +145,15 @@ const mf = new Miniflare(
           if (path.endsWith('/create/42')) {
             issued++;
             if (scenario === 'ambiguous') return new Response('unknown', { status: 503 });
-            const { comment } = await req.json();
+            const { comment, phone } = await req.json();
+            issuedVouchers.push({
+              uuid: randomUUID(),
+              voucherCode: 'SAMPLE1',
+              profileId: 'p',
+              status: 1,
+              comment,
+              phone,
+            });
             return Response.json({
               code: 0,
               voucherData: {
@@ -147,7 +161,7 @@ const mf = new Miniflare(
                 count: 1,
                 list: [
                   {
-                    uuid: randomUUID(),
+                    uuid: issuedVouchers.at(-1).uuid,
                     voucherCode: 'SAMPLE1',
                     profileId: 'p',
                     status: 1,
@@ -192,6 +206,7 @@ try {
     '0003_sms',
     '0004_recovery',
     '0005_payment_retries',
+    '0006_voucher_recovery',
   ]
     .map((n) => readFileSync('edge/migrations/' + n + '.sql', 'utf8'))
     .join('\n');
@@ -292,6 +307,8 @@ try {
   await waitForSms(auth, 'SUBMITTED');
   assert.equal(messages.length, 1);
   assert.equal(messages[0].destination, '263781234567');
+  assert.equal(issuedVouchers[0].phone, order.customerPhone);
+  assert.equal(issuedVouchers[0].comment, a.id);
   assert.ok(messages[0].messageText.includes('Order ' + a.id.slice(0, 8)));
   assert.match(messages[0].messageText, /30 min.*Join BIT-WiFi/);
   assert.ok(
@@ -409,6 +426,50 @@ try {
   );
   assert.deepEqual([charges, issued], before);
   await call('vouchers/recover', null, { customerPhone: order.customerPhone }, 429);
+  // A new IP still shares the wallet cooldown and three-per-day allowance.
+  async function anotherCopy() {
+    await db
+      .prepare("UPDATE notifications SET created_at=created_at-61000 WHERE kind='RECOVERY'")
+      .run();
+    const res = await mf.dispatchFetch(origin + '/api/v1/vouchers/recover', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', 'CF-Connecting-IP': '192.0.2.14' },
+      body: JSON.stringify({ customerPhone: order.customerPhone }),
+    });
+    assert.equal(res.status, 202);
+    assert.deepEqual((await res.json()).data, unknown);
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const latest = await db
+        .prepare("SELECT * FROM notifications WHERE kind='RECOVERY' ORDER BY id DESC LIMIT 1")
+        .first();
+      if (!['QUEUED', 'SENDING'].includes(latest.state)) return latest;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw Error('Recovery did not finish');
+  }
+  issuedVouchers[1].status = '3';
+  issuedVouchers[0].status = '2';
+  issuedVouchers[0].expiryTime = Date.now() + 600000;
+  const older = await anotherCopy();
+  assert.equal(older.recovery_source, 'RUIJIE');
+  assert.equal(older.order_id, a.id);
+  assert.equal(older.state, 'SUBMITTED');
+  assert.ok(messages[3].messageText.includes(a.id.slice(0, 8)));
+  scenario = 'cloud-offline';
+  const fallback = await anotherCopy();
+  assert.equal(fallback.recovery_source, 'D1_FALLBACK');
+  assert.equal(fallback.order_id, a.id);
+  assert.equal(messages.length, 5);
+  assert.equal((await anotherCopy()).id, fallback.id);
+  await db
+    .prepare("UPDATE notifications SET created_at=created_at-86400000 WHERE kind='RECOVERY'")
+    .run();
+  await db.prepare('UPDATE orders SET recovery_expiry=1 WHERE id=?').bind(a.id).run();
+  const none = await anotherCopy();
+  assert.equal(none.state, 'SKIPPED');
+  assert.equal(messages.length, 5);
+  assert.deepEqual([charges, issued], before);
+  scenario = 'success';
   async function pendingOrder(customerPhone) {
     scenario = 'PROCESSING';
     const access = secret();

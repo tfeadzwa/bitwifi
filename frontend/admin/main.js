@@ -724,6 +724,7 @@ async function detail(kind, id) {
           ["SMS reference", o.sms?.reference || "—"],
           ...(o.recovery ? [
             ["Latest recovery SMS", words(o.recovery.state)],
+            ["Voucher check", words(o.recovery.recovery_source || "NONE")],
             ["Recovery status", words(o.recovery.provider_status || "NONE")],
             ["Recovery reference", o.recovery.reference || "—"],
           ] : []),

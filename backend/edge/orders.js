@@ -297,6 +297,7 @@ export async function processDue(e, id, beforeRetry = false) {
   try {
     const v = await cloud(e).createVoucher({
       ...job,
+      customerPhone: unseal(e, job.phone_cipher, 'phone:' + id),
       mode: 'live',
       order_id: id,
       state: 'SENDING',

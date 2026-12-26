@@ -114,7 +114,7 @@ export async function management(req, e, path, url, actor) {
       );
       order.recovery = await first(
         e,
-        "SELECT state,reference,provider_status FROM notifications WHERE order_id=? AND kind='RECOVERY' ORDER BY created_at DESC LIMIT 1",
+        "SELECT state,reference,provider_status,recovery_source FROM notifications WHERE order_id=? AND kind='RECOVERY' ORDER BY created_at DESC LIMIT 1",
         id,
       );
     }
