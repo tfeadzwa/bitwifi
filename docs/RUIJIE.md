@@ -33,7 +33,7 @@ GET /api/v1/admin/ruijie does not send requests to Ruijie. Before the first sync
 
 The operator intentionally configures finite quotas. The backend displays them for reference and ignores them when matching profiles. Ruijie still enforces the configured limits. Standard passes require one device, total-duration mode, the exact number of minutes and either no SSID restriction or BIT-WiFi. A unique candidate matches automatically. Resolve ambiguous candidates by setting reyeeGroup to the authentication profile ID through the package admin API. A stale explicit mapping blocks checkout. The six-device family plan cannot fulfill a standard monthly order.
 
-Create single-device profiles for five days (7,200 minutes), three weeks (30,240 minutes) and 30 days (43,200 minutes). Run the sync command again after changes. No checkout restart is needed to pick up refreshed mappings. Keep the two-hour plan off the public site as configured.
+Create single-device profiles for three weeks (30,240 minutes) and 30 days (43,200 minutes). Run the sync command again after changes. No checkout restart is needed to pick up refreshed mappings. Keep the two-hour plan off the public site as configured.
 
 ## Automatic generation
 

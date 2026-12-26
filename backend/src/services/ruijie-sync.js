@@ -50,7 +50,7 @@ export async function report(db) {
   );
   if (!snapshot) return { syncedAt: null, packages: [] };
   const { rows } = await db.query(
-    'SELECT id,duration_minutes,reyee_group,active FROM wifi_packages ORDER BY duration_minutes',
+    'SELECT id,duration_minutes,reyee_group,active FROM wifi_packages WHERE active ORDER BY duration_minutes',
   );
   return {
     syncedAt: snapshot.synced_at,

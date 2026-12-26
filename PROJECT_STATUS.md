@@ -2,11 +2,11 @@
 
 ## Ruijie Cloud automatic voucher generation
 
-The public Vite frontend is live on Cloudflare at bitwifi.co.zw and currently displays nine plans. The two-hour package remains in PostgreSQL only. The Ruijie-hosted captive portal and this public site have separate roles.
+The Vite frontend for bitwifi.co.zw lists eight standard plans after retirement of the five-day pass. Cloudflare deployment is separate. The two-hour package remains in PostgreSQL only. The Ruijie-hosted captive portal and this public site have separate roles.
 
 Ruijie Cloud access was approved. On 26 December 2026 the local backend successfully authenticated, discovered the project, read its user groups and synchronized voucher counts. The [operator guide](docs/RUIJIE.md) covers refreshing the snapshot and interpreting plan conflicts. The CLI stores no voucher credentials in the snapshot. No live vouchers have been issued by this backend.
 
-The operator confirmed the quotas are intentional. Matching ignores quota and checks total duration, one device and SSID. Seven of the ten backend plans match the current snapshot. The five-day, three-week and standard 30-day profiles are pending. Refresh with npm run ruijie:sync after configuring them.
+The operator confirmed the quotas are intentional. Matching ignores quota and checks total duration, one device and SSID. Seven of the nine active backend plans match the current snapshot. The three-week and standard 30-day profiles are pending. Refresh with npm run ruijie:sync after configuring them.
 
 Automatic generation records the selected profile before payment, queues a single request on independent verification and delivers the assigned code through private retrieval, download and the SMS outbox. The local server runs ruijie-simulated with mock payments and SMS. Live creation is implemented in the adapter and tested with a fake HTTP transport. Live payments and production deployment remain disabled. Ambiguous issuance outcomes require review.
 
@@ -14,7 +14,7 @@ Automatic generation records the selected profile before payment, queues a singl
 
 The project lives in mywork/bitwifi with backend code under backend. Work builds on existing GitHub main commit 0b477f3. That revision included the first catalog migration and a sandbox experiment. Its history, original SQL and diagnostic tests were kept.
 
-- Node 24, Express 5, PostgreSQL 18 on local port 55432. Separate bitwifi and bitwifi_test databases. Six migrations applied in development. Ten USD plans from 30 minutes to 30 days, with Family Wi-Fi outside checkout.
+- Node 24, Express 5, PostgreSQL 18 on local port 55432. Separate bitwifi and bitwifi_test databases. Seven migrations applied in development. Nine active USD plans from 30 minutes to 30 days, with Family Wi-Fi outside checkout.
 - Private order tokens, idempotent initiation, transactional inventory, payment history, independent verification, worker reconciliation, atomic allocation, retrieval, download, resend and a PostgreSQL SMS outbox. No browser dependency after submission.
 - Local admin and viewer access with expiring sessions, CSV fixture import, inventory thresholds, package changes, masked customer summaries, transaction and SMS history, simulated revenue and audit views.
 - OpenAPI and Postman generation, browser examples, startup and testing instructions in [README](README.md) and [docs](docs/API.md).

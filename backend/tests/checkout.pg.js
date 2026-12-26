@@ -141,6 +141,7 @@ test('PostgreSQL checkout with injected providers', async (t) => {
       const snapshot = (await call('/admin/ruijie', admin)).data;
       const byId = (id) => snapshot.packages.find((p) => p.id === id);
       assert.equal(byId('1-day').status, 'MATCHED');
+      assert.equal(byId('5-days'), undefined);
       assert.equal(byId('1-hour').status, 'NO_DURATION_MATCH');
       assert.deepEqual(byId('30-minutes').candidates, ['b']);
       assert.equal(snapshot.inventory.unused, 10);
@@ -166,12 +167,15 @@ test('PostgreSQL checkout with injected providers', async (t) => {
     for (const [change, expected] of [
       [{ amountCents: 1 }, 400],
       [{ packageId: 'invalid' }, 404],
+      [{ packageId: '5-days' }, 404],
       [{ customerPhone: 'bad' }, 400],
       [{ packageId: '30-minutes' }, 422],
     ]) {
       assert.equal((await call('/orders', token, { ...body, ...change }, key)).status, expected);
     }
     assert.equal((await call('/payment-methods?packageId=30-minutes')).data[0].enabled, false);
+    assert.equal((await call('/packages/5-days')).status, 404);
+    assert.equal((await call('/payment-methods?packageId=5-days')).status, 404);
   });
   await t.test('competing reservations and idempotent submission', async () => {
     const attempt = () => call('/orders', token, body, key);
@@ -292,13 +296,13 @@ test('PostgreSQL checkout with injected providers', async (t) => {
         ...batch,
         label: 'mock',
         csv: 'code\nTEST-OFFLINE',
-        packageId: '5-days',
+        packageId: '1-week',
       });
       assert.equal(seeded.status, 201);
       const simulation = new Checkout(db, new MockPayments(), 'mock');
       const token = secret();
       const order = await simulation.create(
-        { packageId: '5-days', customerPhone: '0770000006' },
+        { packageId: '1-week', customerPhone: '0770000006' },
         randomUUID(),
         token,
       );

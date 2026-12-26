@@ -18,7 +18,6 @@ const plans = [
   { time: '1 hour', cents: 35, icon: 'clock-3' },
   { time: '1 day', cents: 50, icon: 'sun' },
   { time: '2 days', cents: 100, icon: 'sun-moon' },
-  { time: '5 days', cents: 200, icon: 'calendar-days' },
   { time: '1 week', cents: 300, icon: 'calendar-days' },
   { time: '2 weeks', cents: 500, icon: 'calendar-range' },
   { time: '3 weeks', cents: 700, icon: 'calendar-range' },

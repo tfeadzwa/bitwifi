@@ -11,7 +11,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Run `npm.cmd test` to build and run the Playwright checks with installed Chrome. Set `$env:BROWSER_CHANNEL = "msedge"` to use Edge instead. Tests check the nine public prices against the updated SQL package migration. The two-hour pass remains in the local database and is omitted from the public catalogue. Use `npm.cmd run preview` to serve a completed build.
+Run `npm.cmd test` to build and run the Playwright checks with installed Chrome. Set `$env:BROWSER_CHANNEL = "msedge"` to use Edge instead. Tests check the eight public prices against the updated SQL package migration. The two-hour pass remains in the local database and is omitted from the public catalogue. Use `npm.cmd run preview` to serve a completed build.
 
 ## Welcome animation
 

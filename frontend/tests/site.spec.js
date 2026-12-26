@@ -177,9 +177,14 @@ test('all public prices match the package migrations and WhatsApp voucher detail
   for (const [, id, duration, cents] of sql.matchAll(/\('([^']+)', '([^']+)', \d+, (\d+)\)/g)) {
     catalog.set(id, { duration, cents })
   }
-  expect(catalog.size).toBe(9)
+  const retirement = readFileSync('../backend/database/migrations/007_retire_five_day_pass.sql', 'utf8')
+  for (const [, id] of retirement.matchAll(/SET active = false WHERE id = '([^']+)'/g)) {
+    catalog.delete(id)
+  }
+  expect(catalog.size).toBe(8)
   await page.goto('/#plans')
   await expect(page.locator('#passes')).not.toContainText('2 hours')
+  await expect(page.locator('#passes')).not.toContainText('5 days')
   await expect(page.locator('#passes button')).toHaveCount(catalog.size)
   for (const { duration, cents } of catalog.values()) {
     const card = page.locator('article').filter({ hasText: duration })

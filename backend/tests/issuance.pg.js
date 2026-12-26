@@ -91,7 +91,8 @@ export async function issuanceChecks(t, db) {
     await checkout.reconcile();
   };
   await t.test('missing profile blocks charges, mixed environments rejected', async () => {
-    await assert.rejects(buy('5-days'), (e) => e.code === 'RUIJIE_PROFILE_UNAVAILABLE');
+    await assert.rejects(buy('5-days'), (e) => e.status === 404);
+    await assert.rejects(buy('3-weeks'), (e) => e.code === 'RUIJIE_PROFILE_UNAVAILABLE');
     assert.equal(payments, 0);
     assert.throws(() => new Checkout(db, new MockPayments(), 'live', issuer));
     for (const mode of ['mock', 'sandbox'])

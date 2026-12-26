@@ -48,7 +48,6 @@ test('PostgreSQL-compatible embedded SQL and API: catalog, duplicate order, call
         ['2-hours', 120, 150],
         ['1-day', 1440, 50],
         ['2-days', 2880, 100],
-        ['5-days', 7200, 200],
         ['1-week', 10080, 300],
         ['2-weeks', 20160, 500],
         ['3-weeks', 30240, 700],

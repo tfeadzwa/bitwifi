@@ -349,10 +349,7 @@ h3 { font-size: 1.35rem; letter-spacing: -.035em }
   color: var(--blue);
   transition: color .25s, background .25s, transform .3s var(--ease);
 }
-/* Share the final desktop row between the monthly pass and Family Wi-Fi. */
-@media (min-width: 821px) {
-  #passes article:nth-last-child(-n+2) { grid-column: span 2 }
-}
+#passes .family { grid-column: 1 / -1 }
 .family .pass {
   color: white;
   background:
