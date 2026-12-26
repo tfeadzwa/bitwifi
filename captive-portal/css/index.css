@@ -126,8 +126,6 @@ footer,
 button,
 a,
 .location,
-.links,
-.tabs,
 .symbol {
   display: flex;
   align-items: center;
@@ -263,27 +261,50 @@ em {
   animation: rise 0.48s 0.07s ease both;
   min-width: 0;
 }
-.tabs {
-  background: var(--tint);
-  border-radius: 17px;
-  padding: 5px;
-  gap: 4px;
+#login_form .row {
+  margin-top: -6px;
+  gap: 8px;
 }
-.tabs button {
-  flex: 1;
-  min-height: 46px;
-  font-size: 15px;
+#recover {
+  margin: 0;
+  gap: 5px;
+  font-size: 13px;
+}
+.code-field {
+  position: relative;
+}
+.code-field svg {
+  position: absolute;
+  top: 50%;
+  left: 16px;
+  transform: translateY(-50%);
   color: var(--sub);
-  border-radius: 13px;
 }
-.tabs button[aria-pressed='true'] {
-  color: var(--blue);
-  background: var(--paper);
-  box-shadow: 0 2px 8px #052d5d1a;
+#voucher_code {
+  padding: 13px 12px 13px 46px;
+  margin: 7px 0 12px;
 }
 #panel {
   margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid var(--edge);
   overflow-wrap: anywhere;
+  scroll-margin: 14px;
+}
+#continue {
+  background: var(--highlight);
+  color: var(--blue);
+  border: 1px solid var(--blue);
+}
+#continue:hover {
+  background: var(--tint);
+  filter: none;
+}
+#receipt {
+  color: var(--blue);
+}
+#login_form {
+  scroll-margin: 18px;
 }
 #panel > * {
   animation: rise 0.28s ease;
@@ -312,7 +333,7 @@ h2 {
   grid-template-columns: auto 1fr auto;
   gap: 0 11px;
   align-items: center;
-  padding: 13px 14px;
+  padding: 10px 14px;
   border-radius: 16px;
   border: 1px solid var(--edge);
   cursor: pointer;
@@ -422,12 +443,6 @@ h2 {
 footer svg {
   width: 17px;
 }
-.links {
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0 10px;
-  margin: 10px 0 -10px;
-}
 .note,
 [role='alert'] {
   font-size: 15px;
@@ -505,7 +520,7 @@ footer a {
     padding: 22px;
   }
   .pass {
-    padding: 12px;
+    padding: 10px;
   }
 }
 @media (max-width: 870px) {
@@ -599,17 +614,13 @@ footer a {
     border-radius: 24px;
     padding: 16px;
   }
-  .tabs button {
-    font-size: 14px;
-    gap: 6px;
-    min-height: 42px;
-  }
-  .tabs {
-    padding: 4px;
-    border-radius: 15px;
-  }
   #panel {
     margin-top: 17px;
+    padding-top: 16px;
+  }
+  #voucher_code {
+    margin: 4px 0 10px;
+    padding-block: 12px;
   }
   h2 {
     font-size: 21px;
@@ -619,7 +630,7 @@ footer a {
     margin: 12px 0 15px;
   }
   .pass {
-    padding: 11px 10px;
+    padding: 8px 10px;
     gap: 0 7px;
     border-radius: 14px;
   }
@@ -644,9 +655,7 @@ footer a {
     min-height: 50px;
     font-size: 15px;
   }
-  .links {
-    margin-top: 7px;
-  }
+
   .note {
     font-size: 14px;
   }
@@ -671,8 +680,14 @@ footer a {
   .tools .help span {
     display: none;
   }
-  .tabs button {
-    font-size: 13px;
+  #recover svg {
+    display: none;
+  }
+  #recover {
+    font-size: 12px;
+  }
+  h2 {
+    font-size: 19px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

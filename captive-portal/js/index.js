@@ -79,6 +79,9 @@ const duration = (p) =>
         .replace(/month/, 'mes')
     : p.name
 const sessionId = session()
+const preview = location.protocol === 'file:'
+const securePortal = !!sessionId && location.protocol === 'https:' && window.isSecureContext
+
 function theme() {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   $('theme').setAttribute('aria-label', t(dark ? 'light' : 'dark'))
@@ -95,11 +98,10 @@ function translate() {
 }
 function show(panel) {
   clearTimeout(timer)
-  for (const name of ['plans', 'step', 'login_form']) $(name).hidden = panel !== name
-  for (const tab of ['buy', 'use'])
-    $(tab).setAttribute('aria-pressed', String((tab === 'use') === (panel === 'login_form')))
-  $('resume').hidden = !activeOrder || panel === 'step'
-  $('recover').hidden = panel === 'step'
+  $('plans').hidden = panel !== 'plans'
+  $('step').hidden = panel !== 'step'
+  $('panel').hidden = panel === 'connected'
+  $('recover').hidden = !!activeOrder && !issuedCode
   $('login_msg').textContent = ''
   if (panel !== 'step') $('step').replaceChildren()
 }
@@ -117,10 +119,12 @@ function action(label, fn, secondary = false) {
   return b
 }
 function lock(value) {
-  for (const id of ['language', 'buy', 'use', 'login_btn', 'voucher_code', 'recover', 'resume'])
+  for (const id of ['language', 'login_btn', 'voucher_code', 'recover', 'continue', 'refresh'])
     $(id).disabled = value
+  $('step').inert = value
 }
 async function request(path, data, auth, key) {
+  if (preview && path !== 'packages') throw Error('Preview only')
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), key ? 45000 : 12000)
   try {
@@ -155,17 +159,15 @@ function select(plan) {
 }
 function renderPlans() {
   $('grid').replaceChildren()
-  $('continue').hidden = $('fallback').hidden = true
+  $('continue').hidden = $('refresh').hidden = true
   $('availability').textContent = ''
   if (loading) {
     $('availability').textContent = t('loading')
     return
   }
-  if (!plans.length) {
-    $('availability').textContent = t(unreachable ? 'unavailable' : 'paused')
-    $('fallback').hidden = false
-    $('website').hidden = !unreachable
-    $('fallback').querySelector('p').hidden = !unreachable
+  if (!plans.length || (!preview && !direct)) {
+    $('availability').textContent = t(unreachable ? 'unavailable' : !plans.length ? 'paused' : 'secure')
+    $('refresh').hidden = false
     return
   }
   if (!plans.includes(selected)) selected = plans.find((p) => p.id === '1-day') || plans[0]
@@ -210,8 +212,9 @@ async function catalog() {
     const result = await request('packages')
     if (!Array.isArray(result.packages)) throw Error()
     unreachable = false
-    direct = result.portalCheckout === true && !!storageKey
     sms = result.smsEnabled === true
+    // A restricted captive browser can keep the token in memory when SMS provides a backup.
+    direct = securePortal && result.portalCheckout === true && (!!storageKey || sms)
     plans =
       result.checkoutEnabled === true
         ? result.packages.filter(
@@ -233,19 +236,25 @@ async function catalog() {
     renderPlans()
   }
 }
-function buy() {
+function backToPlans() {
+  if (issuedCode) return show('connected')
   if (activeOrder) return resume()
   show('plans')
   renderPlans()
 }
-function use() {
-  show('login_form')
-  $('login_form').querySelector('.note').textContent = t(issuedCode ? 'ready' : 'enter')
+function focusCode() {
+  backToPlans()
+  $('voucher_code').focus()
+}
+function revealPanel() {
+  const panel = $('panel')
+  if (panel.getBoundingClientRect().bottom > window.innerHeight)
+    panel.scrollIntoView({ block: 'nearest' })
 }
 // Keep the Ruijie Cloud Auth request on the portal origin. Never send a session to checkout.
 async function login(event) {
   if (event) event.preventDefault()
-  if (loggingIn) return
+  if (loggingIn || checking) return
   const account = $('voucher_code').value.trim()
   const msg = $('login_msg')
   if (!account) {
@@ -260,6 +269,7 @@ async function login(event) {
     msg.textContent = t('preview')
     return
   }
+  clearTimeout(timer)
   loggingIn = true
   lock(true)
   msg.textContent = ''
@@ -295,25 +305,20 @@ async function login(event) {
     loggingIn = false
     lock(false)
     $('login_btn').firstElementChild.textContent = t('connect')
+    if (activeOrder && !issuedCode && $('step').querySelector('.loading'))
+      timer = setTimeout(resume, 5000)
   }
 }
-function hosted(recovery = false) {
-  step(
-    t(recovery ? 'recover' : 'next'),
-    t(recovery ? 'recovery' : 'siteHint'),
-    recovery ? 'message' : 'mobile',
-  )
-  const link = el('a', 'primary', t(recovery ? 'siteRecover' : 'sitePay'))
-  link.href = site + (recovery ? '/#recover' : '/?plan=' + encodeURIComponent(selected.id) + '#plans')
-  $('step').append(link)
-  action(t('use'), use, true)
-}
 function phoneForm(recovery = false, initial = '') {
-  if (!direct || (recovery && !sms)) return hosted(recovery)
+  if (!preview && (!direct || (recovery && !sms))) {
+    step(t(recovery ? 'recover' : 'next'), t(recovery ? 'noRecovery' : 'secure'), 'alert')
+    action(t('back'), backToPlans, true)
+    return
+  }
   const p = selected
   step(
     recovery ? t('recover') : duration(p) + ' · ' + money(p),
-    t(recovery ? 'recovery' : sms ? 'receive' : 'noSms'),
+    preview ? t('demo') : t(recovery ? 'recovery' : sms ? 'receive' : 'noSms'),
     recovery ? 'message' : 'mobile',
   )
   const form = el('form', '')
@@ -325,15 +330,18 @@ function phoneForm(recovery = false, initial = '') {
   input.autocomplete = 'tel'
   input.placeholder = '077 123 4567'
   input.maxLength = 20
-  input.value = initial
+  input.value = initial || (preview ? '0781234567' : '')
   const error = el('p', '')
   error.setAttribute('role', 'alert')
   const submit = el('button', 'primary', t(recovery ? 'sms' : 'review'))
   form.append(label, input, error, submit)
   $('step').append(form)
+  const back = action(t('back'), backToPlans, true)
+  revealPanel()
   form.onsubmit = async (event) => {
     event.preventDefault()
-    if (submit.disabled) return
+    if (submit.disabled || loggingIn || checking) return
+    if (preview && recovery) return focusCode()
     const phone = input.value.replace(/[\s-]/g, '').replace(/^\+?263/, '0')
     if (!/^07[789]\d{7}$/.test(phone) || ['0770000000', '0777777777'].includes(phone)) {
       error.textContent = t('invalid')
@@ -346,20 +354,26 @@ function phoneForm(recovery = false, initial = '') {
         duration(p) + ' · USD ' + money(p) + ' · ' + phone + '. ' + t('details'),
         'ticket',
       )
-      action(t('send') + ' USD ' + money(p), () => pay(p, phone))
+      if (preview) {
+        action(t('demoButton'), () => {
+          step(t('demoTitle'), t('demoResult'), 'check')
+          action(t('back'), backToPlans)
+        })
+      } else action(t('send') + ' USD ' + money(p), () => pay(p, phone))
       action(t('edit'), () => phoneForm(false, phone), true)
       return
     }
     lock(true)
+    back.hidden = true
     submit.disabled = input.disabled = true
     try {
       await request('vouchers/recover', { customerPhone: phone })
       step(t('sent'), t('inbox'), 'check')
-      action(t('use'), use)
+      action(t('use'), focusCode)
     } catch (e) {
       error.textContent =
         e.status === 429 ? t('waitSms') + (e.retry ? ' (' + e.retry + 's)' : '') : t('smsError')
-      action(t('use'), use, true)
+      action(t('use'), focusCode, true)
     } finally {
       lock(false)
     }
@@ -370,11 +384,11 @@ function clearOrder() {
   activeOrder = undefined
   issuedCode = ''
   try {
-    sessionStorage.removeItem(storageKey)
+    if (storageKey) sessionStorage.removeItem(storageKey)
   } catch {
     /* Storage unavailable */
   }
-  $('resume').hidden = true
+  $('recover').hidden = false
 }
 async function setupStorage() {
   if (!sessionId || location.protocol !== 'https:' || !window.isSecureContext || !crypto.subtle) return
@@ -387,7 +401,7 @@ async function setupStorage() {
     else sessionStorage.removeItem(key)
     storageKey = key
   } catch {
-    /* Use hosted checkout if private storage is unavailable. */
+    /* Payment can still run in memory with SMS enabled. */
   }
 }
 function hex(bytes) {
@@ -400,15 +414,20 @@ function uuid() {
   return hex(bytes).replace(/^(.{8})(.{4})(.{4})(.{4})(.+)$/, '$1-$2-$3-$4-$5')
 }
 function pay(p, phone) {
-  if (activeOrder || checking) return
+  if (preview || !direct || activeOrder || checking || loggingIn) return
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)))
+  const order = { token, expires: Date.now() + 86400000 }
   try {
-    const token = hex(crypto.getRandomValues(new Uint8Array(32)))
-    const order = { token, expires: Date.now() + 86400000 }
-    sessionStorage.setItem(storageKey, JSON.stringify(order))
-    activeOrder = order
+    if (storageKey) sessionStorage.setItem(storageKey, JSON.stringify(order))
   } catch {
-    return hosted()
+    storageKey = undefined
+    if (!sms) {
+      step(t('next'), t('secure'), 'alert')
+      action(t('back'), backToPlans, true)
+      return
+    }
   }
+  activeOrder = order
   check({ packageId: p.id, priceCents: p.priceCents, customerPhone: phone })
 }
 function resume() {
@@ -428,7 +447,7 @@ function status(title, message, symbol, id, retry = 0) {
 }
 let misses = 0
 async function check(data) {
-  if (checking || !activeOrder) return
+  if (checking || loggingIn || !activeOrder) return
   checking = true
   lock(true)
   clearTimeout(timer)
@@ -483,12 +502,14 @@ async function check(data) {
   }
   if (code) {
     issuedCode = code
-    use()
+    show('connected')
+    $('receipt').textContent = t('ready')
     $('voucher_code').value = code
+    $('login_form').scrollIntoView({ block: 'nearest' })
     if (!activeOrder.attempted) {
       activeOrder.attempted = true
       try {
-        sessionStorage.setItem(storageKey, JSON.stringify(activeOrder))
+        if (storageKey) sessionStorage.setItem(storageKey, JSON.stringify(activeOrder))
       } catch {
         /* Manual login remains available */
       }
@@ -518,19 +539,19 @@ async function start(data) {
   $('language').onclick = () => {
     lang = 1 - lang
     translate()
-    if (!$('login_form').hidden) use()
-    else buy()
+    if (issuedCode) $('receipt').textContent = t('ready')
+    backToPlans()
   }
-  $('use').onclick = use
-  $('buy').onclick = buy
   $('refresh').onclick = catalog
-  $('recover').onclick = () => phoneForm(true)
+  $('recover').onclick = () => {
+    phoneForm(true)
+    revealPanel()
+  }
   $('continue').onclick = () => (activeOrder ? resume() : phoneForm())
-  $('resume').onclick = resume
   $('login_form').onsubmit = login
   $('availability').textContent = t('loading')
   await setupStorage()
-  if (activeOrder && !$('plans').hidden) resume()
+  if (activeOrder) resume()
   catalog()
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && activeOrder && !$('step').hidden && $('step').querySelector('.loading'))

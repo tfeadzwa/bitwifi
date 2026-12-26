@@ -37,6 +37,13 @@ async function run(browser) {
     const req = route.request(),
       url = new URL(req.url()),
       u = url.pathname
+    if (
+      url.protocol === 'file:' &&
+      require('node:url')
+        .fileURLToPath(url)
+        .startsWith(root + path.sep)
+    )
+      return route.continue()
     if (url.origin === portal) {
       if (u === '/api/auth/general') {
         logins.push(req.postDataJSON())
@@ -56,7 +63,7 @@ async function run(browser) {
     }
     if (url.origin === billing) {
       const headers = {
-        'Access-Control-Allow-Origin': portal,
+        'Access-Control-Allow-Origin': req.headers().origin === 'null' ? '*' : portal,
         'Access-Control-Allow-Headers': 'authorization,content-type,idempotency-key',
       }
       const json = (data) => route.fulfill({ headers, json: { success: true, data } })
@@ -101,9 +108,16 @@ async function run(browser) {
   await start()
   await wait('#continue')
   assert.equal(await p.locator('.pass').count(), 8)
+  assert.equal(await p.locator('.tabs, [role=tab], a[href^="http"]').count(), 0)
+  assert.ok(await p.locator('#voucher_code').isVisible())
+  assert.ok(await p.locator('#login_btn').isVisible())
   for (const width of [1440, 920, 390, 320]) {
     await p.setViewportSize({ width, height: width > 900 ? 880 : 844 })
     await shot('portal-' + width)
+    const code = await p.locator('#voucher_code').boundingBox()
+    const submit = await p.locator('#login_btn').boundingBox()
+    const plans = await p.locator('#plans').boundingBox()
+    assert.ok(code.y < submit.y && submit.y < plans.y && submit.y + submit.height < 550)
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   }
   await p.setViewportSize({ width: 390, height: 844 })
@@ -117,8 +131,11 @@ async function run(browser) {
   await click('#step .primary')
   await p.getByText('Request received').waitFor()
   assert.deepEqual(recoveries, [{ customerPhone: '0781234567' }])
-  await click('#buy')
+  await click('#step .primary')
   await click('.pass:first-child')
+  await click('#continue')
+  assert.ok(await p.locator('#voucher_code').isVisible())
+  await click('#step .link')
   await click('#continue')
   await p.fill('#wallet', '123')
   await click('#step .primary')
@@ -163,27 +180,64 @@ async function run(browser) {
   await p.getByText('Payment unsuccessful').waitFor()
   assert.equal(logins.length, 2)
   await click('#step .primary')
+  // Approval should lead straight to Ruijie, without a manual status check or voucher entry.
+  state = 'AWAITING_VERIFICATION'
+  await start()
+  await click('#continue')
+  await p.fill('#wallet', '0781234567')
+  await click('#step .primary')
+  await click('#step .primary')
+  await p.getByText('Check your phone').waitFor()
+  state = 'PAID'
+  await p.waitForURL('**/success', { timeout: 8500 })
+  assert.equal(logins.at(-1).account, 'SAMPLE1')
+  await p.goto(portal + '/index.html')
+  await wait('#refresh')
+  assert.equal(await p.locator('#continue').isVisible(), false)
+  await p.addInitScript(() => {
+    Object.defineProperty(window, 'sessionStorage', {
+      get() {
+        throw new Error('Storage blocked')
+      },
+    })
+  })
+  await start()
+  await click('#continue')
+  await p.fill('#wallet', '0781234567')
+  await click('#step .primary')
+  await click('#step .primary')
+  await p.waitForURL('**/success', { timeout: 8500 })
+  assert.equal(logins.at(-1).account, 'SAMPLE1')
   direct = false
   await start()
-  await wait('#continue')
-  await click('#continue')
-  assert.equal(await p.getAttribute('#step a', 'href'), billing + '/?plan=1-day#plans')
-  await click('#use')
+  await wait('#refresh')
+  assert.equal(await p.locator('a[href^="http"]').count(), 0)
+  assert.ok(await p.locator('#voucher_code').isVisible())
   await click('#recover')
-  assert.equal(await p.getAttribute('#step a', 'href'), billing + '/#recover')
+  await click('#step .link')
   offline = true
   await start()
-  await wait('#website')
-  await click('#use')
+  await wait('#refresh')
   await shot('voucher')
   await p.fill('#voucher_code', '  TEST-CODE  ')
   await click('#login_btn')
   await p.waitForURL('**/success')
   assert.equal(logins.at(-1).account, 'TEST-CODE')
-  assert.equal(charges.length, 2)
+  assert.equal(charges.length, 4)
+  offline = false
+  const { pathToFileURL } = require('node:url')
+  await p.goto(pathToFileURL(path.join(root, 'index.html')).href)
+  await wait('#continue')
+  await click('#continue')
+  await p.getByText(/Preview only/).waitFor()
+  await click('#step .primary')
+  await click('#step .primary')
+  await p.getByText('Checkout preview').waitFor()
+  assert.equal(charges.length, 4)
+  assert.equal(recoveries.length, 1)
   assert.deepEqual(errors, [])
   console.log(
-    'ZIP passed: four widths, theme, languages, SMS recovery, phone validation, quote, dropped POST, reload, payment verification, auto-login, retry, decline, hosted checkout and offline voucher login.',
+    'ZIP passed: four widths, theme, languages, SMS recovery, phone validation, quote, dropped POST, reload, payment verification, auto-login, retry, decline, preview without charges and offline voucher login.',
   )
 }
 ;(async () => {
