@@ -7,7 +7,25 @@ import { purchase, retrieve, scheduled, signal } from './orders.js';
 import { smsEnabled, recoverVoucher, recoveryWait } from './sms.js';
 import { redeemRecovery } from './recovery.js';
 
-async function route(req, e, ctx) {
+// Only these checkout operations are available to the HTTPS Ruijie portal.
+// The origin is shared by multiple networks. Private reads still need the
+// unpredictable per-order bearer token, and no cookies are accepted via CORS.
+const portalOrigin = 'https://portal-eu.ruijienetworks.com';
+function portalAccess(req) {
+  const url = new URL(req.url);
+  if (url.origin !== origin || req.headers.get('origin') !== portalOrigin) return false;
+  const method =
+    req.method === 'OPTIONS' ? req.headers.get('access-control-request-method') : req.method;
+  if (method === 'POST')
+    return ['/api/v1/orders', '/api/v1/vouchers/recover'].includes(url.pathname);
+  return (
+    method === 'GET' &&
+    (['/api/v1/packages', '/api/v1/orders/current'].includes(url.pathname) ||
+      /^\/api\/v1\/orders\/[a-f0-9-]{36}\/voucher$/.test(url.pathname))
+  );
+}
+
+async function route(req, e, ctx, portal) {
   const url = new URL(req.url),
     method = req.method;
   const dashboard = url.origin === adminOrigin;
@@ -51,11 +69,14 @@ async function route(req, e, ctx) {
   if (!url.pathname.startsWith('/api/v1/')) fail(404, 'Not found.');
   const path = url.pathname.slice(8);
   if (path === 'webhooks/pesepay' && method === 'POST') return signal(req, e, ctx);
-  const www =
-    req.headers.get('origin') === 'https://www.bitwifi.co.zw' &&
-    path === 'packages' &&
-    method === 'GET';
-  if (!dashboard && !www && req.headers.has('origin') && req.headers.get('origin') !== origin)
+  const publicPrices = path === 'packages' && method === 'GET';
+  if (
+    !dashboard &&
+    !publicPrices &&
+    !portal &&
+    req.headers.has('origin') &&
+    req.headers.get('origin') !== origin
+  )
     fail(403, 'Origin denied.');
   if (path.startsWith('admin/')) {
     if (
@@ -71,7 +92,7 @@ async function route(req, e, ctx) {
     return redeemRecovery(req, e);
   }
   if (path === 'vouchers/recover' && method === 'POST') {
-    if (req.headers.get('origin') !== origin) fail(403, 'Origin denied.');
+    if (!portal && req.headers.get('origin') !== origin) fail(403, 'Origin denied.');
     if (!(await e.RECOVERY_LIMIT.limit({ key })).success) return recoveryWait('NETWORK');
     return recoverVoucher(req, e, ctx);
   }
@@ -110,8 +131,15 @@ async function route(req, e, ctx) {
         ),
       }));
       if (path === 'packages') {
-        const res = json({ packages, checkoutEnabled: enabled, smsEnabled: smsEnabled(e) });
-        res.headers.set('Access-Control-Allow-Origin', 'https://www.bitwifi.co.zw');
+        const res = json({
+          packages,
+          checkoutEnabled: enabled,
+          smsEnabled: smsEnabled(e),
+          portalCheckout: portal,
+        });
+        // Public prices only, including the HTTP captive browser and ZIP preview.
+        res.headers.set('Access-Control-Allow-Origin', '*');
+        res.headers.set('Vary', 'Origin');
         return res;
       }
       const item = packages.find(
@@ -145,18 +173,39 @@ async function route(req, e, ctx) {
 }
 export default {
   async fetch(req, e, ctx) {
+    const portal = portalAccess(req);
+    let response;
     try {
-      return await route(req, e, ctx);
+      if (portal && req.method === 'OPTIONS') {
+        response = new Response(null, {
+          status: 204,
+          headers: {
+            'Access-Control-Allow-Methods': 'GET, POST',
+            'Access-Control-Allow-Headers': 'Authorization, Content-Type, Idempotency-Key',
+            'Access-Control-Max-Age': '600',
+          },
+        });
+      } else response = await route(req, e, ctx, portal);
     } catch (err) {
-      if (err instanceof Response) return err;
-      return json(
-        {
-          success: false,
-          message: 'Service unavailable. Check your existing order before retrying.',
-        },
-        503,
+      response =
+        err instanceof Response
+          ? err
+          : json(
+              {
+                success: false,
+                message: 'Service unavailable. Check your existing order before retrying.',
+              },
+              503,
+            );
+    }
+    if (portal) {
+      response.headers.set('Access-Control-Allow-Origin', portalOrigin);
+      response.headers.set(
+        'Vary',
+        'Origin, Access-Control-Request-Method, Access-Control-Request-Headers',
       );
     }
+    return response;
   },
   async scheduled(event, e) {
     await scheduled(e);

@@ -247,6 +247,51 @@ try {
   }
   assert.equal((await call('packages')).packages.length, 8);
   assert.equal((await call('packages')).smsEnabled, true);
+  const portal = 'https://portal-eu.ruijienetworks.com';
+  const portalRequest = (path, headers = {}, method = 'GET') =>
+    mf.dispatchFetch(origin + '/api/v1/' + path, {
+      method,
+      headers: { origin: portal, 'CF-Connecting-IP': '192.0.2.218', ...headers },
+    });
+  const portalPrices = await portalRequest('packages');
+  assert.equal(portalPrices.headers.get('access-control-allow-origin'), portal);
+  assert.equal((await portalPrices.json()).portalCheckout, true);
+  const publicPrices = await portalRequest('packages', {
+    origin: 'http://portal-eu.ruijienetworks.com',
+  });
+  assert.equal((await publicPrices.json()).portalCheckout, false);
+  for (const [path, method] of [
+    ['orders', 'POST'],
+    ['orders/current', 'GET'],
+    ['vouchers/recover', 'POST'],
+  ]) {
+    const options = await portalRequest(
+      path,
+      { 'Access-Control-Request-Method': method },
+      'OPTIONS',
+    );
+    assert.equal(options.status, 204);
+    assert.equal(options.headers.get('access-control-allow-origin'), portal);
+    assert.equal(options.headers.get('access-control-allow-credentials'), null);
+    assert.match(options.headers.get('access-control-allow-headers'), /Idempotency-Key/);
+  }
+  for (const path of [
+    'admin/orders',
+    'orders/current/retry',
+    'vouchers/view',
+    'webhooks/pesepay',
+  ]) {
+    const options = await portalRequest(
+      path,
+      { 'Access-Control-Request-Method': 'POST' },
+      'OPTIONS',
+    );
+    assert.equal(options.headers.get('access-control-allow-origin'), null);
+  }
+  for (const other of ['null', portal + '.example.net', portal.replace('https:', 'http:')]) {
+    assert.equal((await portalRequest('orders/current', { origin: other })).status, 403);
+  }
+  assert.equal((await portalRequest('orders/current')).status, 401);
   await call('admin/orders', null, undefined, 401);
   const login = async (username) =>
     (
@@ -361,6 +406,13 @@ try {
   await call('orders/current', secret(), undefined, 404);
   await call('orders/' + a.id + '/voucher/resend', auth, {}, 409);
   const voucherPath = 'orders/' + a.id + '/voucher';
+  const portalVoucher = await portalRequest(voucherPath, { authorization: 'Bearer ' + auth });
+  assert.equal(portalVoucher.headers.get('access-control-allow-origin'), portal);
+  assert.equal((await portalVoucher.json()).data.code, 'SAMPLE1');
+  assert.equal(
+    (await portalRequest(voucherPath, { authorization: 'Bearer ' + secret() })).status,
+    404,
+  );
   const voucher = await call(voucherPath, auth);
   assert.equal(voucher.code, 'SAMPLE1');
   assert.equal(voucher.duration, '30 min');

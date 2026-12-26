@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#04152c">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Cache-Control" content="no-store">
+  <title>BIT-WiFi | Connect</title>
+  <link rel="icon" href="./img/bit-mark.png">
+  <link rel="stylesheet" href="./css/index.css">
+</head>
+<body>
+  <div class="sky" aria-hidden="true"></div>
+  <header>
+    <div class="brand"><img src="./img/bit-mark.png" alt="" width="42" height="42">BIT-WiFi</div>
+    <div class="tools">
+      <button type="button" id="language" aria-label="Español">ES</button>
+      <button type="button" id="theme" aria-label="Dark mode"><i data-icon="moon"></i></button>
+      <a class="help" href="tel:+263783948647"><i data-icon="headset"></i><span data-copy="help">Help</span></a>
+    </div>
+  </header>
+  <main id="body_content">
+    <section class="intro">
+      <div class="location"><i data-icon="pin"></i>Hillside Extension, Masvingo</div>
+      <h1><span data-copy="title">Get online</span> <em data-copy="accent">in seconds.</em></h1>
+      <p data-copy="intro">Choose a Wi-Fi pass and pay with EcoCash, or connect with your voucher.</p>
+    </section>
+    <section class="card" aria-label="BIT-WiFi">
+      <div class="tabs">
+        <button type="button" id="buy" aria-pressed="true"><i data-icon="wifi"></i><span data-copy="buy">Buy Wi-Fi</span></button>
+        <button type="button" id="use" aria-pressed="false"><i data-icon="ticket"></i><span data-copy="use">Use voucher</span></button>
+      </div>
+      <div id="panel" aria-live="polite">
+        <section id="plans">
+          <div class="row"><h2 data-copy="passes">Choose a pass</h2><span class="currency">USD</span></div>
+          <div id="grid" role="radiogroup" aria-label="Wi-Fi"></div>
+          <p id="availability" class="note"></p>
+          <button class="primary" id="continue" type="button" hidden><span></span><i data-icon="arrow"></i></button>
+          <div id="fallback" hidden>
+            <p class="note" data-copy="siteHint">Open checkout, then return here with the code shown after payment or sent by SMS.</p>
+            <a class="primary" href="https://bitwifi.co.zw/#plans" id="website"><span data-copy="sitePay">Pay on bitwifi.co.zw</span><i data-icon="arrow"></i></a>
+            <button type="button" id="refresh" class="link" data-copy="reload">Reload passes</button>
+          </div>
+        </section>
+        <form id="login_form" hidden>
+          <h2 data-copy="connect">Connect to Wi-Fi</h2>
+          <p class="note" data-copy="enter">Enter the code from your voucher or SMS.</p>
+          <label for="voucher_code" data-copy="voucher">Voucher code</label>
+          <input id="voucher_code" required maxlength="128" placeholder="Enter voucher code" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+          <p role="alert" id="login_msg"></p>
+          <button class="primary" id="login_btn" type="submit"><span data-copy="connect">Connect to Wi-Fi</span><i data-icon="arrow"></i></button>
+        </form>
+        <section id="step" hidden></section>
+      </div>
+      <div class="links">
+        <button type="button" id="resume" class="link" hidden><i data-icon="clock"></i><span data-copy="resume">Check my payment</span></button>
+        <button type="button" id="recover" class="link"><i data-icon="message"></i><span data-copy="recover">Recover my voucher</span></button>
+      </div>
+      <noscript>Enable JavaScript to sign in. Call +263 78 394 8647 for help.</noscript>
+    </section>
+  </main>
+  <footer><span data-copy="cash">Paying with cash or need help?</span> <a href="tel:+263783948647"><i data-icon="phone"></i>+263 78 394 8647</a></footer>
+  <script src="./js/language.js"></script>
+  <script src="./js/index.js"></script>
+  <script src="./loadConfig.json"></script>
+</body>
+</html>
