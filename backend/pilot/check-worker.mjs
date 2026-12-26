@@ -53,6 +53,7 @@ const mf = new Miniflare(
           if (path.endsWith('/list/42'))
             return json({
               code: 0,
+              count: 1,
               data: [
                 {
                   name: '30m',

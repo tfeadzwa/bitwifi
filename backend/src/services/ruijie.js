@@ -152,9 +152,33 @@ export function createRuijie({
       return projects;
     },
     async profiles(id) {
-      const { data } = await read('open/auth/profile/list/' + groupId(id));
-      valid(Array.isArray(data), 'Unexpected profile list');
-      return data.map((p) => {
+      // Profiles use one-based pageIndex, unlike the voucher list's start offset.
+      // Never match a package against a partial or changing catalog.
+      const path = 'open/auth/profile/list/' + groupId(id);
+      const profiles = [];
+      const seen = new Set();
+      const pageSize = 50;
+      let total;
+      for (let pageIndex = 1; ; pageIndex++) {
+        const { data, count } = await read(path, { pageIndex, pageSize });
+        const size = number(count);
+        valid(
+          size !== null && Array.isArray(data) && data.length <= pageSize,
+          'Invalid profile list',
+        );
+        total ??= size;
+        valid(
+          total === size && profiles.length + data.length <= total && (data.length || !total),
+          'Profile list changed during sync',
+        );
+        for (const row of data) {
+          valid(row && !seen.has(row.authProfileId), 'Duplicate or missing profile');
+          seen.add(row.authProfileId);
+          profiles.push(row);
+        }
+        if (profiles.length === total) break;
+      }
+      return profiles.map((p) => {
         const name = p.userGroupName || p.name;
         valid(
           typeof name === 'string' &&

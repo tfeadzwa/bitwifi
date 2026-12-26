@@ -111,9 +111,17 @@ const mf = new Miniflare(
               voucherData: { code: 0, count: issuedVouchers.length, list: issuedVouchers },
             });
           }
-          if (path.endsWith('/list/42'))
+          if (path.endsWith('/list/42')) {
+            if (url.searchParams.get('pageIndex') === '1')
+              return Response.json({
+                code: 0,
+                count: 2,
+                data: [{ id: 9, name: 'Other', authProfileId: 'other', timePeriod: 120 }],
+              });
+            assert.equal(url.searchParams.get('pageIndex'), '2');
             return Response.json({
               code: 0,
+              count: 2,
               data: [
                 {
                   name: '30m',
@@ -125,6 +133,7 @@ const mf = new Miniflare(
                 },
               ],
             });
+          }
           if (path.endsWith('/make-payment')) {
             const data = decryptPayload((await req.json()).payload, env.PESEPAY_ENCRYPTION_KEY);
             const referenceNumber = 'ref-' + ++charges;

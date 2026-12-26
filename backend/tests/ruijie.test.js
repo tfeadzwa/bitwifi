@@ -63,6 +63,7 @@ test('fixed EU origin, documented login, project selection and single token refr
     { code: 0, accessToken: 'token-b' },
     {
       code: 0,
+      count: 1,
       data: [
         {
           id: 12,
@@ -94,6 +95,41 @@ test('fixed EU origin, documented login, project selection and single token refr
     assert.equal(options.method, url.pathname.endsWith('/access_token') ? 'POST' : 'GET');
     assert.ok(!url.href.includes('test-only'));
   }
+});
+const profilePage = (data, count = 11) => ({ code: 0, count, data });
+const firstTen = Array.from({ length: 10 }, (_, i) => ({
+  id: i + 1,
+  authProfileId: 'profile-' + i,
+  name: 'Other ' + i,
+  timePeriod: 120,
+  noOfDevice: 1,
+  durationCtrlType: 0,
+}));
+const hourly = { ...firstTen[0], id: 11, authProfileId: 'hour', name: '1Hour', timePeriod: 60 };
+test('profile lookup finds 1Hour when Reyee returns only ten of eleven groups', async () => {
+  const { cloud, calls } = setup(auth, profilePage(firstTen), profilePage([hourly], '11'));
+  const profiles = await cloud.profiles(42);
+  assert.equal(profiles.length, 11);
+  assert.equal(profiles[10].minutes, 60);
+  assert.equal(profiles[10].devices, 1);
+  assert.deepEqual(
+    calls.slice(1).map(({ url }) => url.searchParams.get('pageIndex')),
+    ['1', '2'],
+  );
+  assert.equal(calls[1].url.searchParams.get('pageSize'), '50');
+});
+test('profile lookup rejects missing, repeated or inconsistent pages', async () => {
+  for (const last of [
+    profilePage([]),
+    profilePage([firstTen[0]]),
+    profilePage([hourly], 12),
+    { code: 0, data: [hourly] },
+    profilePage([hourly, hourly]),
+  ]) {
+    const { cloud } = setup(auth, profilePage(firstTen), last);
+    await assert.rejects(cloud.profiles(42), /profile/i);
+  }
+  assert.deepEqual(await setup(auth, profilePage([], 0)).cloud.profiles(42), []);
 });
 const page = (list, count = 4) => ({ code: 0, voucherData: { code: 0, count, list } });
 test('paginated status summaries exclude codes, personal data and ambiguous profile names', async () => {

@@ -27,7 +27,7 @@ export async function issuanceChecks(t, db) {
       return Response.json({ code: 0, accessToken: 'test' });
     if (url.pathname.endsWith('/profile/list/42')) {
       if (profileDown) throw Error('offline');
-      return Response.json({ code: 0, data: [profile] });
+      return Response.json({ code: 0, count: 1, data: [profile] });
     }
     if (url.pathname !== '/service/api/open/auth/voucher/create/42' || options.method !== 'POST')
       throw Error('Unexpected request');
