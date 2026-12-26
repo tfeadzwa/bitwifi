@@ -2,7 +2,7 @@ import {
   createIcons, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight,
   MapPin, Phone,
   Gauge, Globe, Headset, HouseWifi, Menu, RefreshCw, Ticket, Wifi, X,
-  Timer, Clock3, ClockPlus, Sun, SunMoon, CalendarDays, CalendarRange, Wallet
+  Timer, Clock3, Sun, SunMoon, CalendarDays, CalendarRange, Wallet
 } from 'lucide'
 import { playWelcome, prepareCelebration, setupChatbot } from './motion.js'
 
@@ -11,12 +11,11 @@ const welcome = playWelcome(reduceMotion)
 const celebrate = prepareCelebration(reduceMotion, welcome)
 setupChatbot(reduceMotion)
 
-// Public catalogue mirrors the package migrations in backend/database/migrations.
+// The two-hour package is retained in the local database only.
 // Prices are USD cents. No calls to the development checkout service.
 const plans = [
   { time: '30 minutes', cents: 25, icon: 'timer' },
   { time: '1 hour', cents: 35, icon: 'clock-3' },
-  { time: '2 hours', cents: 150, icon: 'clock-plus' },
   { time: '1 day', cents: 50, icon: 'sun' },
   { time: '2 days', cents: 100, icon: 'sun-moon' },
   { time: '5 days', cents: 200, icon: 'calendar-days' },
@@ -54,7 +53,7 @@ for (const { time, cents, icon } of plans) {
 createIcons({
   icons: { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, MapPin, Phone,
     Gauge, Globe, Headset, HouseWifi, Menu, RefreshCw, Ticket, Wifi, X,
-    Timer, Clock3, ClockPlus, Sun, SunMoon, CalendarDays, CalendarRange, Wallet },
+    Timer, Clock3, Sun, SunMoon, CalendarDays, CalendarRange, Wallet },
   attrs: { 'aria-hidden': 'true' }
 })
 

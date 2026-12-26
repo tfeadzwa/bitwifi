@@ -173,14 +173,13 @@ test('ordinary dates and reduced motion skip holiday assets', async ({ page }) =
 
 test('all public prices match the package migrations and WhatsApp voucher details', async ({ page }) => {
   const catalog = new Map()
-  for (const file of ['001_initial.sql', '004_package_prices.sql']) {
-    const sql = readFileSync('../backend/database/migrations/' + file, 'utf8')
-    for (const [, id, duration, cents] of sql.matchAll(/\('([^']+)', '([^']+)', \d+, (\d+)\)/g)) {
-      catalog.set(id, { duration, cents })
-    }
+  const sql = readFileSync('../backend/database/migrations/004_package_prices.sql', 'utf8')
+  for (const [, id, duration, cents] of sql.matchAll(/\('([^']+)', '([^']+)', \d+, (\d+)\)/g)) {
+    catalog.set(id, { duration, cents })
   }
-  expect(catalog.size).toBe(10)
+  expect(catalog.size).toBe(9)
   await page.goto('/#plans')
+  await expect(page.locator('#passes')).not.toContainText('2 hours')
   await expect(page.locator('#passes button')).toHaveCount(catalog.size)
   for (const { duration, cents } of catalog.values()) {
     const card = page.locator('article').filter({ hasText: duration })
