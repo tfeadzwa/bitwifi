@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { ecocashLimits, PesepayLive, productionSettings } from '../src/services/pesepay.js';
-import { classifyVerification } from '../src/services/verification.js';
+import { classifyVerification, verifiedLivePayment } from '../src/services/verification.js';
 import { createRuijie } from '../src/services/ruijie.js';
 import { matchProfile } from '../src/services/ruijie-policy.js';
 
@@ -40,7 +40,7 @@ export default {
       if (
         url.origin !== origin ||
         !url.pathname.startsWith(prefix) ||
-        !['status', 'purchase', 'callback'].includes(action) ||
+        !['status', 'purchase', 'callback', 'recover'].includes(action) ||
         request.method !== 'POST'
       )
         return json({}, 404);
@@ -105,6 +105,32 @@ export class PilotCheckout {
       )
         await this.store.setAlarm(Date.now() + 1000);
       return json({}, 202);
+    }
+    if (action === 'recover') {
+      const { id } = await request.json();
+      const accepted = await this.store.transaction(async (tx) => {
+        const current = await tx.get('order');
+        if (
+          !current ||
+          current.id !== id ||
+          current.state !== 'REVIEW' ||
+          current.paidAt ||
+          current.claimedUntil ||
+          current.code ||
+          current.voucherId ||
+          current.recheckedAt ||
+          !current.provider_reference ||
+          current.packageId !== '30-minutes' ||
+          current.amount_cents !== 25 ||
+          current.minutes !== 30 ||
+          current.currency !== 'USD'
+        )
+          return false;
+        await tx.put('order', { ...current, state: 'PENDING', recheckedAt: Date.now() });
+        await tx.setAlarm(Date.now() + 500);
+        return true;
+      });
+      return json({ accepted }, accepted ? 202 : 409);
     }
     if (order) return json(summary(order));
     if (action === 'status')
@@ -189,10 +215,11 @@ export class PilotCheckout {
       if (elapsed >= 24 * 3600000) return this.store.put('order', { ...order, state: 'REVIEW' });
       return this.store.setAlarm(Date.now() + (elapsed < 300000 ? 8000 : 300000));
     }
-    if (status !== 'PAID' || result.merchantReference !== order.id) {
+    if (status !== 'PAID' || !verifiedLivePayment(order, result, origin + prefix + 'callback')) {
       return this.store.put('order', {
         ...order,
         state: status === 'FAILED' ? 'FAILED' : 'REVIEW',
+        reviewStage: 'verification',
       });
     }
     order.paidAt = Date.now();
@@ -210,8 +237,15 @@ export class PilotCheckout {
       order.state = 'ISSUED';
       order.code = voucher.code;
       order.voucherId = voucher.uuid;
-    } catch {
+    } catch (error) {
       order.state = 'REVIEW';
+      order.reviewStage = 'issuance';
+      order.issuanceError =
+        /^(Ruijie rejected request \(code \d+\)|Ruijie HTTP \d+|Unconfirmed Ruijie voucher|Ruijie policy changed|Profile check unavailable)$/.test(
+          error.message,
+        )
+          ? error.message
+          : 'Unconfirmed response';
     }
     await this.store.put('order', order);
   }

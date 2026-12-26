@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { one, transaction } from '../db/transaction.js';
 import { HttpError, isUuid, normalizePhone } from './orders.js';
 import { allocate, reserve } from './inventory.js';
-import { classifyVerification } from './verification.js';
+import { classifyVerification, verifiedLivePayment } from './verification.js';
 import { pinProfile, queueVerified, issueNext, simulatedIssuer } from './issuance.js';
 import { liveIssuer } from './ruijie-sync.js';
 
@@ -221,7 +221,11 @@ export class Checkout {
       result = null;
     }
     let state = result ? classifyVerification(order, result) : 'AWAITING_VERIFICATION';
-    if (this.mode === 'live' && state === 'PAID' && result.merchantReference !== order.id)
+    if (
+      this.mode === 'live' &&
+      state === 'PAID' &&
+      !verifiedLivePayment(order, result, this.provider.resultUrl)
+    )
       state = 'REVIEW_REQUIRED';
     const status = typeof result?.transactionStatus === 'string' ? result.transactionStatus : null;
     if (state === 'FAILED' && status === 'CANCELLED') state = 'CANCELLED';

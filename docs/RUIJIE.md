@@ -37,7 +37,7 @@ The latest snapshot matches the three-week pass. Check single-device profiles fo
 
 ## Automatic generation
 
-The local server supports VOUCHER_MODE=inventory for imported test fixtures and VOUCHER_MODE=ruijie-simulated for on-demand test vouchers using synced profile metadata. Restart the server after changing the mode. Both mock and sandbox payments are restricted to test vouchers. Only the [one-time operator command](PROVIDERS.md#one-live-ecocash-purchase) pairs PesePay production with real voucher generation. Live SMS stays disabled.
+The local server supports VOUCHER_MODE=inventory for imported test fixtures and VOUCHER_MODE=ruijie-simulated for on-demand test vouchers using synced profile metadata. Restart the server after changing the mode. Both mock and sandbox payments are restricted to test vouchers. The [Cloudflare Worker](CLOUDFLARE.md) verified a live pilot payment and issued one voucher. Live SMS stays disabled.
 
 1. Checkout pins the project ID, numeric user group ID, authentication profile ID and duration before initiating payment. Live orders require a snapshot less than 24 hours old from the configured project. Schedule periodic syncs before launch.
 2. Independent verification checks the payment reference, amount, currency, success status and live merchant reference. The same transaction records PAID and queues one issuance per order. A callback only schedules a payment check.

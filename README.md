@@ -2,9 +2,9 @@
 
 The [public frontend](frontend/README.md) lives in `frontend/` and builds independently for Cloudflare Pages. It is the intended landing page after hotspot sign-in.
 
-Use the [private web checkout](docs/PILOT.md) for the operator's single EcoCash test. The pilot runs independently of the local API and terminal purchase command.
+The [live billing API](docs/CLOUDFLARE.md) runs on Cloudflare Workers and D1. The [private pilot](docs/PILOT.md) retrieves the issued voucher. New purchases remain closed.
 
-## Backend
+## Local development backend
 
 The [Ruijie Cloud integration](docs/RUIJIE.md) reads network profiles and voucher counts on demand. Automatic generation runs after verified payment and supports an isolated simulation. The local API serves inventory and issuance reports to authenticated administrators. The Cloudflare frontend never loads the integration credentials.
 

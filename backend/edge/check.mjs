@@ -1,0 +1,242 @@
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { encryptPayload, decryptPayload } from '../src/services/pesepay.js';
+const { Miniflare, Response, convertV4MiniflareOptions } = createRequire(
+  process.env.WRANGLER_PACKAGE,
+)('miniflare');
+const secret = () => randomBytes(32).toString('hex');
+const origin = 'https://bitwifi.co.zw';
+const env = {
+  ADMIN_PASS: secret(),
+  VIEWER_PASS: secret(),
+  BILLING_KEY: secret(),
+  PILOT_ACCESS: secret(),
+  CHECKOUT_ENABLED: 'true',
+  PESEPAY_INTEGRATION_KEY: randomUUID(),
+  PESEPAY_ENCRYPTION_KEY: secret().slice(0, 32),
+  PESEPAY_CURRENCY: 'USD',
+  PESEPAY_SANDBOX: 'false',
+  PESEPAY_ECOCASH_METHOD_CODE: 'PZW211',
+  RUIJIE_APP_ID: 'stub',
+  RUIJIE_SECRET: 'fake',
+  RUIJIE_GROUP_ID: '42',
+};
+const pilot = {
+  id: randomUUID(),
+  minutes: 30,
+  packageId: '30-minutes',
+  group_id: '42',
+  user_group_id: 10,
+  profile_id: 'p',
+  amount_cents: 25,
+  currency: 'USD',
+  created: Date.now() - 10000,
+  paidAt: Date.now(),
+  code: 'ORIGINAL',
+  voucherId: 'v1',
+  state: 'ISSUED',
+  provider_reference: 'pilot',
+};
+const config = JSON.parse(readFileSync('edge/wrangler.jsonc', 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+let charges = 0,
+  issued = 0,
+  scenario = 'success';
+const payments = new Map([['pilot', pilot.id]]);
+const script =
+  readFileSync('edge/.local/edge-build/worker.js', 'utf8') +
+  '\nPilotCheckout.prototype.fetch = async function(){return Response.json(' +
+  JSON.stringify(pilot) +
+  ')}';
+const mf = new Miniflare(
+  convertV4MiniflareOptions({
+    workers: [
+      {
+        name: 'billing',
+        modules: true,
+        script,
+        compatibilityDate: config.compatibility_date,
+        compatibilityFlags: config.compatibility_flags,
+        bindings: env,
+        ratelimits: Object.fromEntries(config.ratelimits.map(({ name, ...r }) => [name, r])),
+        d1Databases: ['DB'],
+        durableObjects: { CHECKOUT: { className: 'PilotCheckout', useSQLite: true } },
+        outboundService: async (req) => {
+          const url = new URL(req.url),
+            path = url.pathname;
+          const encrypted = (data) =>
+            Response.json({ payload: encryptPayload(data, env.PESEPAY_ENCRYPTION_KEY) });
+          if (path.endsWith('/for-currency'))
+            return Response.json([
+              {
+                code: 'PZW211',
+                active: true,
+                redirectRequired: false,
+                currencies: ['USD'],
+                minimumAmount: 0.01,
+                maximumAmount: 500,
+              },
+            ]);
+          if (path.endsWith('/access_token'))
+            return Response.json({ code: 0, accessToken: 'fake' });
+          if (path.endsWith('/getList/42'))
+            return Response.json({ code: 0, voucherData: { code: 0, count: 0, list: [] } });
+          if (path.endsWith('/list/42'))
+            return Response.json({
+              code: 0,
+              data: [
+                {
+                  name: '30m',
+                  authProfileId: 'p',
+                  id: 10,
+                  timePeriod: 30,
+                  durationCtrlType: 0,
+                  limitClients: 1,
+                },
+              ],
+            });
+          if (path.endsWith('/make-payment')) {
+            const data = decryptPayload((await req.json()).payload, env.PESEPAY_ENCRYPTION_KEY);
+            const referenceNumber = 'ref-' + ++charges;
+            payments.set(referenceNumber, data.merchantReference);
+            return encrypted({ referenceNumber });
+          }
+          if (path.endsWith('/check-payment')) {
+            const ref = url.searchParams.get('referenceNumber');
+            return encrypted({
+              referenceNumber: ref,
+              reasonForPayment: 'BIT-WiFi order ' + payments.get(ref),
+              resultUrl:
+                origin + (ref === 'pilot' ? '/pilot/api/callback' : '/api/v1/webhooks/pesepay'),
+              ...(scenario === 'conflict' ? { merchantReference: 'other' } : {}),
+              transactionStatus: 'SUCCESS',
+              amountDetails: { amount: scenario === 'wrong' ? 0.35 : 0.25, currencyCode: 'USD' },
+            });
+          }
+          if (path.endsWith('/create/42')) {
+            issued++;
+            if (scenario === 'ambiguous') return new Response('unknown', { status: 503 });
+            const { comment } = await req.json();
+            return Response.json({
+              code: 0,
+              voucherData: {
+                code: 0,
+                count: 1,
+                list: [
+                  {
+                    uuid: randomUUID(),
+                    voucherCode: 'SAMPLE1',
+                    profileId: 'p',
+                    status: 1,
+                    comment,
+                  },
+                ],
+              },
+            });
+          }
+          throw Error('Unexpected request');
+        },
+      },
+    ],
+  }),
+);
+async function call(path, auth, data, status = 200, key, method) {
+  const response = await mf.dispatchFetch(
+    origin + (path.startsWith('/') ? path : '/api/v1/' + path),
+    {
+      method: method || (data ? 'POST' : 'GET'),
+      headers: {
+        origin,
+        'content-type': 'application/json',
+        authorization: 'Bearer ' + auth,
+        ...(key ? { 'idempotency-key': key } : {}),
+      },
+      body: JSON.stringify(data),
+    },
+  );
+  const result = await response.json();
+  assert.ok(
+    [status].flat().includes(response.status),
+    path + ' ' + response.status + ' ' + JSON.stringify(result),
+  );
+  return result.data ?? result;
+}
+try {
+  const db = await mf.getD1Database('DB', 'billing');
+  const schema = readFileSync('edge/migrations/0001_billing.sql', 'utf8');
+  for (const chunk of schema.split(/;\r?\n(?=(?:\s*CREATE|\s*INSERT INTO wifi_packages|\s*$))/)) {
+    if (chunk.trim()) await db.prepare(chunk.trim()).run();
+  }
+  assert.equal((await call('packages')).packages.length, 8);
+  await call('admin/orders', null, undefined, 401);
+  const login = async (username) =>
+    (
+      await call('admin/auth/login', null, {
+        username,
+        password: username === 'viewer' ? env.VIEWER_PASS : env.ADMIN_PASS,
+      })
+    ).token;
+  const admin = await login('admin'),
+    viewer = await login('viewer');
+  await call('admin/ruijie/sync', viewer, {}, 403);
+  await call('admin/ruijie/sync', admin, {});
+  assert.equal((await call('payment-methods?packageId=30-minutes'))[0].enabled, true);
+  assert.equal((await call('admin/pilot/import', admin, {})).imported, true);
+  assert.equal((await call('admin/pilot/import', admin, {})).imported, false);
+  assert.equal((await call('/pilot/api/status', env.PILOT_ACCESS, {})).code, pilot.code);
+  assert.equal((await call('admin/reports', viewer))[0].live_total_cents, 25);
+  await call('admin/packages/30-minutes', admin, { lowStock: 6 }, 200, null, 'PATCH');
+  const order = { packageId: '30-minutes', priceCents: 25, customerPhone: '0781234567' };
+  const auth = secret(),
+    key = randomUUID();
+  await call('orders', auth, { ...order, priceCents: 24 }, 409, key);
+  const create = () => call('orders', auth, order, [200, 201], key);
+  const [a, b] = await Promise.all([create(), create()]);
+  assert.equal(a.id, b.id);
+  async function settled(id, t) {
+    for (let i = 0; i < 30; i++) {
+      const state = await call('orders/' + id, t);
+      if (['ISSUED', 'REVIEW'].includes(state.voucherStatus) || state.state === 'REVIEW_REQUIRED')
+        return state;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    throw Error('Order failed to settle');
+  }
+  assert.equal((await settled(a.id, auth)).voucherStatus, 'ISSUED');
+  assert.equal((await call('orders/' + a.id + '/voucher', auth)).code, 'SAMPLE1');
+  await call('orders/' + a.id + '/voucher', secret(), undefined, 404);
+  await call('orders', secret(), order, 409, key);
+  assert.equal(charges, 1);
+  assert.equal(issued, 1);
+  for (scenario of ['wrong', 'conflict', 'ambiguous']) {
+    const t = secret(),
+      k = randomUUID();
+    const r = await call('orders', t, order, 201, k);
+    const final = await settled(r.id, t);
+    assert.equal(final.state, scenario === 'ambiguous' ? 'PAID' : 'REVIEW_REQUIRED');
+    await call('orders', t, order, 200, k);
+    await call('orders/' + r.id + '/voucher', t, undefined, 409);
+  }
+  assert.equal(charges, 4);
+  assert.equal(issued, 2);
+  for (const path of [
+    'orders',
+    'payments',
+    'customers',
+    'vouchers',
+    'vouchers/inventory',
+    'ruijie',
+    'ruijie/issuance',
+    'sms',
+    'audit',
+    'reports',
+    'packages',
+  ])
+    await call('admin/' + path, admin);
+  await call('admin/auth/logout', admin, {});
+  await call('admin/reports', admin, undefined, 401);
+  console.log('Worker + D1 checks passed with simulated providers.');
+} finally {
+  await mf.dispose();
+}

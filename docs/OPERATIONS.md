@@ -1,4 +1,4 @@
-# Testing and future deployment
+# Local testing and public launch
 
 ## Local verification
 
@@ -19,11 +19,9 @@ Check the JSON logs for request IDs, route patterns, HTTP status and elapsed mil
 
 ## Future launch checklist
 
-No production changes are authorized. The present application explicitly rejects production and public binding.
+Follow the [Cloudflare operations guide](CLOUDFLARE.md) for the live API. Keep Express and PostgreSQL local.
 
 - Confirm commercial hotspot permissions, provider agreements and applicable privacy, retention and refund requirements. Verify Reyee policy, device limits and package mapping with test exports.
-- Provision a patched Contabo Linux VPS, restricted SSH, a firewall for HTTPS and required management access, and a dedicated unprivileged service account. Keep PostgreSQL private with least-privilege roles and separate staging and production credentials.
-- Use systemd with restart limits, graceful shutdown and protected environment files. Install Nginx, proxy to loopback, configure trusted proxy handling, rate limits and request size caps. Configure certificate renewal, TLS and restricted origins. Add Cloudflare DNS for api.bitwifi.co.zw only after separate approval and verify origin TLS and webhook reachability.
 - Plan encrypted off-host backups, tested restores, log redaction and rotation, service monitoring and alerts for payment age, inventory, delivery failures, disk usage and readiness. Test restart recovery during provider calls.
 - Before each release, tag a tested commit, take a backup, validate forward migrations and API compatibility in staging and run checkout smoke tests. Roll back application changes to the previous compatible build if health degrades. Preserve payment records and reconcile intervening provider events before any database restore. Do not blindly reverse financial migrations.
 - Complete security review, production isolation, signed-off limits, refund and reversal handling, load and failover tests, provider acceptance tests and portal device tests before launch.

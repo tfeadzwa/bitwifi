@@ -9,6 +9,19 @@ const failures = new Set([
   'REVERSED',
 ]);
 
+// Direct PesePay status responses can omit merchantReference. Only accept
+// the exact server-generated description AND callback when it is absent.
+export function verifiedLivePayment(order, result, callback) {
+  if (!order.provider_reference || !order.id || classifyVerification(order, result) !== 'PAID')
+    return false;
+  if (result.merchantReference != null) return result.merchantReference === order.id;
+  return Boolean(
+    callback &&
+    result.resultUrl === callback &&
+    result.reasonForPayment === 'BIT-WiFi order ' + order.id,
+  );
+}
+
 // The original order amount is stored in integer cents. Only a verified
 // SUCCESS for the same reference, amount and currency can mark it paid.
 export function classifyVerification(order, result) {

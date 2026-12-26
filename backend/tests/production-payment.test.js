@@ -15,6 +15,32 @@ import {
   decryptPayload,
 } from '../src/services/pesepay.js';
 import { loadConfig } from '../src/config/env.js';
+import { verifiedLivePayment } from '../src/services/verification.js';
+
+test('live verification binds an omitted merchant reference to the exact reason and callback', () => {
+  const order = { id: randomUUID(), amount_cents: 25, currency: 'USD', provider_reference: 'abc' };
+  const callback = 'https://example.org/callback';
+  const result = {
+    transactionStatus: 'SUCCESS',
+    referenceNumber: order.provider_reference,
+    reasonForPayment: 'BIT-WiFi order ' + order.id,
+    resultUrl: callback,
+    amountDetails: { amount: 0.25, currencyCode: 'USD' },
+  };
+  assert.ok(verifiedLivePayment(order, result, callback));
+  assert.ok(!verifiedLivePayment(order, result, undefined));
+  for (const changed of [
+    { merchantReference: 'wrong' },
+    { reasonForPayment: result.reasonForPayment + ' extra' },
+    { resultUrl: callback + '/other' },
+    { referenceNumber: 'other' },
+    { amountDetails: { amount: 0.25, currencyCode: 'ZWL' } },
+    { amountDetails: { amount: 0.5, currencyCode: 'USD' } },
+    { transactionStatus: 'PENDING' },
+  ]) {
+    assert.equal(verifiedLivePayment(order, { ...result, ...changed }, callback), false);
+  }
+});
 
 const settings = {
   PESEPAY_SANDBOX: 'false',

@@ -17,7 +17,8 @@ const bindings = {
   PESEPAY_ECOCASH_METHOD_CODE: 'PZW211',
   PESEPAY_SANDBOX: 'false',
 };
-let ref,
+let referenceVerified = false,
+  ref,
   charges = 0,
   vouchers = 0;
 const mf = new Miniflare(
@@ -74,7 +75,8 @@ const mf = new Miniflare(
           if (path.endsWith('/check-payment'))
             return encrypted({
               referenceNumber: 'abc',
-              merchantReference: ref,
+              reasonForPayment: 'BIT-WiFi order ' + ref,
+              resultUrl: origin + (referenceVerified ? '/pilot/api/callback' : '/other'),
               transactionStatus: 'SUCCESS',
               amountDetails: { amount: 0.25, currencyCode: 'USD' },
             });
@@ -116,7 +118,16 @@ try {
   assert.equal(charges, 1);
   await ask('callback', { referenceNumber: 'abc' }, bindings.PESEPAY_INTEGRATION_KEY);
   await new Promise((r) => setTimeout(r, 5000));
+  const held = await ask('status');
+  assert.equal(held.state, 'REVIEW');
+  assert.equal(vouchers, 0);
+  assert.equal((await ask('recover', { id: 'wrong' })).status, 409);
+  referenceVerified = true;
+  const attempts = await Promise.all([ask('recover', held), ask('recover', held)]);
+  assert.deepEqual(attempts.map((r) => r.status).sort(), [202, 409]);
+  await new Promise((r) => setTimeout(r, 2500));
   assert.equal((await ask('status')).code, 'SAMPLE1');
+  assert.equal((await ask('recover', held)).status, 409);
   assert.equal((await ask('purchase', data)).state, 'ISSUED');
   assert.equal(charges, 1);
   assert.equal(vouchers, 1);

@@ -1,0 +1,23 @@
+{
+  // Retain the original Worker and Durable Object identity for pilot recovery.
+  "name": "bitwifi-private-pilot",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat","fetch_redirect_error"],
+  "workers_dev": false, "preview_urls": false,
+  "observability": {"enabled": false},
+  "routes": [
+    {"pattern":"bitwifi.co.zw/api/v1/*","zone_name":"bitwifi.co.zw"},
+    {"pattern":"bitwifi.co.zw/pilot/api/*","zone_name":"bitwifi.co.zw"}
+  ],
+  "vars": {"CHECKOUT_ENABLED":"false"},
+  "ratelimits":[
+    {"name":"LOGIN_LIMIT","namespace_id":"54301","simple":{"limit":5,"period":60}},
+    {"name":"API_LIMIT","namespace_id":"54302","simple":{"limit":180,"period":60}},
+    {"name":"ORDER_LIMIT","namespace_id":"54303","simple":{"limit":15,"period":60}}
+  ],
+  "triggers": {"crons":["* * * * *"]},
+  "durable_objects":{"bindings":[{"name":"CHECKOUT","class_name":"PilotCheckout"}]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["PilotCheckout"]}],
+  "d1_databases":[{"binding":"DB","database_name":"bitwifi-billing","database_id":"3349ca7b-3b84-432e-9bd8-03ac58422977","migrations_dir":"migrations"}]
+}
