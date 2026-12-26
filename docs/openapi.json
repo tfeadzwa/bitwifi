@@ -237,6 +237,7 @@
                     "amountCents": 100,
                     "currency": "USD",
                     "state": "AWAITING_VERIFICATION",
+                    "voucherStatus": "WAITING",
                     "smsStatus": null
                   }
                 }
@@ -259,6 +260,7 @@
                     "amountCents": 100,
                     "currency": "USD",
                     "state": "AWAITING_VERIFICATION",
+                    "voucherStatus": "WAITING",
                     "smsStatus": null
                   }
                 }
@@ -337,6 +339,7 @@
                     "amountCents": 100,
                     "currency": "USD",
                     "state": "AWAITING_VERIFICATION",
+                    "voucherStatus": "WAITING",
                     "smsStatus": null
                   }
                 }
@@ -391,6 +394,7 @@
                     "amountCents": 100,
                     "currency": "USD",
                     "state": "AWAITING_VERIFICATION",
+                    "voucherStatus": "WAITING",
                     "smsStatus": null
                   }
                 }
@@ -1069,6 +1073,49 @@
         "responses": {
           "200": {
             "description": "Admin - vouchers/inventory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "admin": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ruijie/issuance": {
+      "get": {
+        "summary": "Admin - ruijie/issuance",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Admin - ruijie/issuance",
             "content": {
               "application/json": {
                 "schema": {

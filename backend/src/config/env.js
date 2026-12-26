@@ -5,6 +5,9 @@ export function loadConfig(env = process.env) {
   const diagnostics = env.ENABLE_SANDBOX_PAYMENTS === 'true';
   const mode = env.PAYMENT_MODE ?? (diagnostics ? 'sandbox' : 'mock');
   const smsMode = env.SMS_MODE ?? 'mock';
+  const voucherMode = env.VOUCHER_MODE ?? 'inventory';
+  if (!['inventory', 'ruijie-simulated'].includes(voucherMode))
+    throw Error('Live voucher generation requires a live payment provider.');
   if (
     !['mock', 'sandbox'].includes(mode) ||
     !['mock', 'dry-run'].includes(smsMode) ||
@@ -25,6 +28,7 @@ export function loadConfig(env = process.env) {
   const config = {
     nodeEnv,
     smsMode,
+    voucherMode,
     diagnostics,
     host,
     port,

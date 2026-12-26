@@ -330,6 +330,19 @@
       }
     },
     {
+      "name": "Admin - ruijie/issuance",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/ruijie/issuance?page=1"
+      }
+    },
+    {
       "name": "Admin - sms",
       "request": {
         "method": "GET",

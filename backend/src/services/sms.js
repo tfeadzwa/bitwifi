@@ -43,16 +43,18 @@ export function mockSms(mode) {
     },
   };
 }
-export async function deliver(db, sender) {
+export async function deliver(db, sender, mode = 'sandbox') {
   const job = await one(
     db,
     `WITH claimed AS (
  UPDATE notifications SET state='SENDING',attempts=attempts+1,due=now()+interval '2 minutes'
  WHERE id=(SELECT id FROM notifications WHERE state IN ('QUEUED','RETRY') AND due<=now()
+ AND EXISTS (SELECT FROM orders o WHERE o.id=notifications.order_id AND o.mode=$1 AND o.state='PAID')
  ORDER BY due LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *)
  SELECT c.id,c.attempts,o.customer_phone,o.amount_cents,o.package_name,v.code
- FROM claimed c JOIN orders o ON o.id=c.order_id JOIN vouchers v ON v.order_id=o.id
- WHERE o.state='PAID' AND v.state='ALLOCATED'`,
+ FROM claimed c JOIN orders o ON o.id=c.order_id JOIN fulfilled_vouchers v ON v.order_id=o.id
+ WHERE o.state='PAID'`,
+    [mode],
   );
   if (!job) return false;
   const text = `BIT-WiFi: USD ${(job.amount_cents / 100).toFixed(2)} received. ${job.package_name} voucher: ${job.code}. Connect to BIT-WiFi and enter your code.`;

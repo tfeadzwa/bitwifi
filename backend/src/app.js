@@ -34,7 +34,9 @@ export function createApp({ db, config, provider, checkout }) {
   );
   app.get('/ready', async (_req, res) => {
     try {
-      const check = await db.query("SELECT 1 FROM schema_migrations WHERE name='005_ruijie.sql'");
+      const check = await db.query(
+        "SELECT 1 FROM schema_migrations WHERE name='006_ruijie_issuance.sql'",
+      );
       if (!check.rows.length) throw Error('Missing migrations');
       res.json({ status: 'ready', database: 'connected' });
     } catch {

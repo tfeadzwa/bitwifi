@@ -31,7 +31,9 @@ export const ok = (res, data, status = 200) => res.status(status).json({ success
 const lists = {
   packages: 'SELECT * FROM wifi_packages ORDER BY duration_minutes',
   orders:
-    'SELECT id,mode,package_id,state,amount_cents,currency,created_at FROM orders ORDER BY created_at DESC',
+    'SELECT o.id,o.mode,o.package_id,o.state,o.amount_cents,o.currency,o.created_at,r.state AS voucher_status FROM orders o LEFT JOIN ruijie_issuance r ON r.order_id=o.id ORDER BY o.created_at DESC',
+  'ruijie/issuance':
+    'SELECT order_id,mode,group_id,user_group_id,state,attempts,updated_at FROM ruijie_issuance ORDER BY updated_at DESC',
   payments: 'SELECT order_id,event,created_at FROM payment_events ORDER BY id DESC',
   customers:
     'SELECT right(customer_phone,4) AS last_four,count(*)::int AS orders,max(created_at) AS latest FROM orders GROUP BY customer_phone ORDER BY latest DESC',

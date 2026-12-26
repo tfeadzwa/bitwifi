@@ -1,11 +1,12 @@
 import { one, transaction } from '../db/transaction.js';
-import { CloudError } from './ruijie.js';
+import { CloudError, createRuijie } from './ruijie.js';
+import { matchProfile } from './ruijie-policy.js';
 
 // Count each outbound attempt, including authentication and errors, across CLI runs.
-export function budget(db) {
+export function budget(db, maxAttempts = 60) {
   let attempts = 0;
   return async () => {
-    if (++attempts > 60) throw new CloudError('Ruijie sync request limit reached');
+    if (++attempts > maxAttempts) throw new CloudError('Ruijie sync request limit reached');
     await transaction(db, async (c) => {
       await c.query('SELECT pg_advisory_xact_lock(420019)');
       await c.query(
@@ -20,6 +21,17 @@ export function budget(db) {
       await c.query('INSERT INTO ruijie_requests DEFAULT VALUES');
     });
   };
+}
+export function liveIssuer(db, env) {
+  const groupId = env.RUIJIE_GROUP_ID;
+  if (!/^[1-9]\d*$/.test(groupId)) throw Error('Missing Ruijie project');
+  const cloud = createRuijie({
+    appid: env.RUIJIE_APP_ID,
+    secret: env.RUIJIE_SECRET,
+    issuanceGroup: groupId,
+    charge: budget(db, Infinity),
+  });
+  return { live: true, groupId, createVoucher: (job) => cloud.createVoucher(job) };
 }
 export async function sync(db, cloud, id) {
   const profiles = await cloud.profiles(id);
@@ -46,28 +58,14 @@ export async function report(db) {
     inventory: snapshot.inventory,
     profiles: snapshot.profiles,
     packages: rows.map((pkg) => {
-      const sameDuration = snapshot.profiles.filter(
-        (p) => p.minutes === pkg.duration_minutes && p.durationMode === 0,
-      );
-      const candidates = sameDuration.filter((p) => p.quotaMB === 0);
-      const matches = candidates.filter((p) => p.profileId === pkg.reyee_group);
-      let status = 'UNMAPPED';
-      if (!sameDuration.length) status = 'NO_DURATION_MATCH';
-      else if (!candidates.length) status = 'QUOTA_MISMATCH';
-      else if (pkg.reyee_group)
-        status = matches.length === 1 ? 'DURATION_AND_QUOTA_MATCH' : 'REVIEW_MAPPING';
-      else if (candidates.length > 1) status = 'AMBIGUOUS';
+      const { status, candidates, durationMatches } = matchProfile(pkg, snapshot.profiles);
       return {
         id: pkg.id,
         active: pkg.active,
         configured: pkg.reyee_group,
         status,
-        durationMatches: sameDuration.map((p) => ({
-          name: p.name,
-          quotaMB: p.quotaMB,
-          devices: p.devices,
-        })),
-        candidates: candidates.map((p) => p.profileId),
+        durationMatches,
+        candidates,
       };
     }),
   };

@@ -2,7 +2,7 @@ import { loadConfig } from './config/env.js';
 import { pool } from './db/pool.js';
 import { createApp } from './app.js';
 import { PesepaySandbox } from './services/pesepay.js';
-import { Checkout, MockPayments } from './services/checkout.js';
+import { createCheckout, MockPayments } from './services/checkout.js';
 import { mockSms } from './services/sms.js';
 import { startWorkers } from './jobs/worker.js';
 
@@ -10,7 +10,7 @@ const config = loadConfig();
 const provider = config.enableSandboxPayments
   ? new PesepaySandbox(config.pesepay)
   : new MockPayments();
-const checkout = new Checkout(pool, provider, config.enableSandboxPayments ? 'sandbox' : 'mock');
+const checkout = createCheckout(pool, provider, config);
 const app = createApp({ db: pool, config, provider, checkout });
 let stopWorkers;
 const server = app.listen(config.port, config.host, () => {

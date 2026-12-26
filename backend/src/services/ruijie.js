@@ -1,9 +1,11 @@
+import { matchProfile } from './ruijie-policy.js';
 // Ruijie Cloud API Reference Manual 2.0.3 sections 2.1, 2.2, 2.3 and 2.13.
 // The login query value is a public protocol constant from section 2.1.1.
 const login = 'oauth20/client/access_token?token=d63dss0a81e4415a889ac5b78fsc904a';
 const base = 'https://cloud-eu.ruijienetworks.com/service/api/';
 
 export class CloudError extends Error {}
+export class NotSubmitted extends CloudError {}
 function valid(condition, message = 'Unexpected Ruijie response') {
   if (!condition) throw new CloudError(message);
 }
@@ -22,20 +24,31 @@ function check(data) {
     throw new CloudError('Ruijie rejected request (code ' + number(data.code) + ')');
 }
 
-export function createRuijie({ appid, secret, charge, fetcher = fetch, now = Date.now }) {
+export function createRuijie({
+  appid,
+  secret,
+  charge,
+  fetcher = fetch,
+  now = Date.now,
+  issuanceGroup,
+}) {
   valid(appid && secret && typeof charge === 'function', 'Missing Ruijie backend configuration');
   let current,
     expires = 0,
     authenticating;
-  async function send(path, params, credentials) {
+  async function send(path, params, body) {
     const url = new URL(path, base);
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-    await charge();
+    try {
+      await charge();
+    } catch {
+      throw new NotSubmitted('Request budget unavailable');
+    }
     try {
       const response = await fetcher(url, {
-        method: credentials ? 'POST' : 'GET',
+        method: body ? 'POST' : 'GET',
         headers: { 'content-type': 'application/json' },
-        body: credentials ? JSON.stringify(credentials) : undefined,
+        body: body ? JSON.stringify(body) : undefined,
         redirect: 'error',
         signal: AbortSignal.timeout(15000),
       });
@@ -109,9 +122,61 @@ export function createRuijie({ appid, secret, charge, fetcher = fetch, now = Dat
           durationMode: number(p.durationCtrlType),
           quotaMB: number(p.quota),
           devices: number(p.limitClients ?? p.noOfDevice),
-          ssid: p.isBindSsid == 1 ? p.bindSsid : null,
+          ssid: number(p.isBindSsid) === 1 ? p.bindSsid : null,
         };
       });
+    },
+    // Section 2.3.1. Never use read() for a creation request. Even a failed
+    // response may mean a voucher exists, so replaying a POST is unsafe.
+    async createVoucher(job) {
+      valid(
+        issuanceGroup &&
+          job.mode === 'live' &&
+          job.state === 'SENDING' &&
+          groupId(job.group_id) === groupId(issuanceGroup),
+        'Live issuance disabled or wrong project',
+      );
+      const id = groupId(issuanceGroup);
+      let access, profiles;
+      try {
+        profiles = await this.profiles(id);
+        access = await token();
+      } catch {
+        throw new NotSubmitted('Profile check unavailable');
+      }
+      const { profile } = matchProfile(
+        { duration_minutes: job.minutes, reyee_group: job.profile_id },
+        profiles,
+      );
+      valid(profile && profile.id === groupId(job.user_group_id), 'Ruijie policy changed');
+      const response = await send(
+        'open/auth/voucher/create/' + id,
+        { access_token: access },
+        {
+          quantity: 1,
+          profile: profile.profileId,
+          userGroupId: profile.id,
+          comment: job.order_id,
+        },
+      );
+      check(response);
+      const data = response.voucherData;
+      check(data);
+      valid(number(data.count) === 1 && Array.isArray(data.list) && data.list.length === 1);
+      const voucher = data.list[0];
+      const code = voucher?.codeNo ?? voucher?.voucherCode;
+      valid(
+        typeof voucher?.uuid === 'string' &&
+          voucher.uuid.trim() &&
+          voucher.profileId === profile.profileId &&
+          number(voucher.status) === 1 &&
+          (!voucher.comment || voucher.comment === job.order_id) &&
+          typeof code === 'string' &&
+          /^[A-Za-z0-9_-]{1,48}$/.test(code) &&
+          !code.startsWith('TEST-'),
+        'Unconfirmed Ruijie voucher',
+      );
+      return { uuid: voucher.uuid, code };
     },
     async inventory(id, profiles) {
       const summary = {

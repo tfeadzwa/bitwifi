@@ -3,6 +3,25 @@ import { one, transaction } from '../db/transaction.js';
 import { HttpError, isUuid, normalizePhone } from './orders.js';
 import { allocate, reserve } from './inventory.js';
 import { classifyVerification } from './verification.js';
+import { pinProfile, queueVerified, issueNext, simulatedIssuer } from './issuance.js';
+import { liveIssuer } from './ruijie-sync.js';
+
+// Only an explicitly provisioned live payment adapter can select real issuance.
+// Neither the local environment nor a request can promote a test provider.
+export function createCheckout(db, provider, config) {
+  if (provider.environment === 'live') {
+    if (config.voucherMode !== 'ruijie' || config.nodeEnv !== 'production')
+      throw Error('Live issuance requires production configuration');
+    return new Checkout(db, provider, 'live', liveIssuer(db, config.ruijie));
+  }
+  if (config.voucherMode === 'ruijie') throw Error('Live payment provider required');
+  return new Checkout(
+    db,
+    provider,
+    config.enableSandboxPayments ? 'sandbox' : 'mock',
+    config.voucherMode === 'ruijie-simulated' ? simulatedIssuer() : null,
+  );
+}
 
 export function digest(token) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token))
@@ -18,6 +37,7 @@ export function summary(row) {
     amountCents: row.amount_cents,
     currency: row.currency,
     state: row.state,
+    voucherStatus: row.voucher_status ?? (row.state === 'PAID' ? 'ISSUED' : null),
     smsStatus: row.sms_status ?? null,
   };
 }
@@ -26,10 +46,17 @@ async function record(c, id, event) {
 }
 
 export class Checkout {
-  constructor(db, provider, mode) {
+  constructor(db, provider, mode, issuer = null) {
+    if (mode === 'live' && (provider.environment !== 'live' || issuer?.live !== true))
+      throw Error('Live payment and issuance providers required');
+    if (issuer && issuer.live !== (mode === 'live')) throw Error('Voucher issuer mode mismatch');
+    this.issuer = issuer;
     this.db = db;
     this.provider = provider;
     this.mode = mode;
+  }
+  async fulfill() {
+    return issueNext(this.db, this.mode, this.issuer);
   }
 
   async create(body, key, token) {
@@ -48,7 +75,11 @@ export class Checkout {
     const initial = await transaction(this.db, async (c) => {
       // Serialize retries before deciding whether a new reservation is needed.
       await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [key.toLowerCase()]);
-      const existing = await one(c, 'SELECT * FROM orders WHERE idempotency_key=$1', [key]);
+      const existing = await one(
+        c,
+        'SELECT o.*,r.state voucher_status FROM orders o LEFT JOIN ruijie_issuance r ON r.order_id=o.id WHERE o.idempotency_key=$1',
+        [key],
+      );
       if (existing) {
         if (
           existing.token_hash !== hash ||
@@ -81,8 +112,9 @@ export class Checkout {
         [this.mode, packageId, pkg.name, phone, pkg.price_cents, pkg.currency, hash, key],
       );
       if (!row) throw new HttpError(409, 'Use a fresh private token for each order.');
-      await reserve(c, row);
-      await record(c, row.id, 'RESERVED');
+      if (this.issuer) await pinProfile(c, row, pkg, this.issuer);
+      else await reserve(c, row);
+      await record(c, row.id, this.issuer ? 'PROFILE_SELECTED' : 'RESERVED');
       return { created: true, row };
     });
     if (!initial.created) return initial;
@@ -117,6 +149,7 @@ export class Checkout {
         [id, ref ?? null],
       );
       await record(c, id, row.state);
+      if (this.issuer) row.voucher_status = 'WAITING';
       return { created: true, row };
     });
   }
@@ -124,9 +157,9 @@ export class Checkout {
     if (!isUuid(id)) throw new HttpError(400, 'Invalid order ID.');
     const row = await one(
       this.db,
-      `SELECT o.*,(SELECT state FROM notifications WHERE order_id=o.id ORDER BY id DESC LIMIT 1) sms_status
- FROM orders o WHERE id=$1 AND token_hash=$2`,
-      [id, digest(token)],
+      `SELECT o.*,r.state voucher_status,(SELECT state FROM notifications WHERE order_id=o.id ORDER BY id DESC LIMIT 1) sms_status
+ FROM orders o LEFT JOIN ruijie_issuance r ON r.order_id=o.id WHERE o.id=$1 AND token_hash=$2 AND o.mode=$3`,
+      [id, digest(token), this.mode],
     );
     if (!row) throw new HttpError(404, 'Order unavailable.');
     return row;
@@ -134,7 +167,7 @@ export class Checkout {
   async voucher(row) {
     const item = await one(
       this.db,
-      "SELECT v.code FROM vouchers v JOIN orders o ON o.id=v.order_id WHERE o.id=$1 AND o.state='PAID' AND v.state='ALLOCATED'",
+      "SELECT v.code FROM fulfilled_vouchers v JOIN orders o ON o.id=v.order_id WHERE o.id=$1 AND o.state='PAID'",
       [row.id],
     );
     if (!item) throw new HttpError(409, 'Voucher unavailable.');
@@ -146,7 +179,7 @@ export class Checkout {
       const added = await one(
         c,
         `INSERT INTO notifications(order_id,kind)
- SELECT order_id,'RECOVERY' FROM vouchers WHERE order_id=$1 AND state='ALLOCATED'
+ SELECT order_id,'RECOVERY' FROM fulfilled_vouchers WHERE order_id=$1
  AND EXISTS(SELECT FROM orders WHERE id=$1 AND state='PAID')
  AND NOT EXISTS(SELECT FROM notifications WHERE order_id=$1 AND (state IN ('SENDING','REVIEW','QUEUED','RETRY') OR (kind='RECOVERY' AND created_at>now()-interval '10 minutes')))
  RETURNING id`,
@@ -179,6 +212,8 @@ export class Checkout {
       result = null;
     }
     let state = result ? classifyVerification(order, result) : 'AWAITING_VERIFICATION';
+    if (this.mode === 'live' && state === 'PAID' && result.merchantReference !== order.id)
+      state = 'REVIEW_REQUIRED';
     const status = typeof result?.transactionStatus === 'string' ? result.transactionStatus : null;
     if (state === 'FAILED' && status === 'CANCELLED') state = 'CANCELLED';
     if (state === 'FAILED' && status === 'REVERSED') state = 'REVERSED';
@@ -191,7 +226,13 @@ export class Checkout {
       );
       if (current.state !== 'AWAITING_VERIFICATION' || current.checks !== order.checks) return;
       if (state === 'AWAITING_VERIFICATION' && current.stale) state = 'REVIEW_REQUIRED';
-      if (state === 'PAID') await allocate(c, order.id);
+      if (state === 'PAID' && !(await queueVerified(c, order))) await allocate(c, order.id);
+      if (['FAILED', 'CANCELLED', 'REVERSED', 'REVIEW_REQUIRED'].includes(state)) {
+        await c.query(
+          "UPDATE ruijie_issuance SET state=$2,updated_at=now() WHERE order_id=$1 AND state='WAITING'",
+          [order.id, state === 'REVIEW_REQUIRED' ? 'REVIEW' : 'CANCELLED'],
+        );
+      }
       if (['FAILED', 'CANCELLED', 'REVERSED'].includes(state))
         await c.query(
           "UPDATE vouchers SET state='AVAILABLE',order_id=NULL WHERE order_id=$1 AND state='RESERVED'",

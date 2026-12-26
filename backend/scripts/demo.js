@@ -38,25 +38,26 @@ try {
   assert.ok(pkg?.ecocashUsdEligible);
   console.log('Catalog:', packages.length, 'plans. Selected', pkg.name, pkg.priceCents, 'cents.');
   // These inert fixtures have no network access value. Never overwrite a used fixture.
-  await pool.query(
-    `WITH batch AS (
+  if (data.voucherMode === 'inventory')
+    await pool.query(
+      `WITH batch AS (
  INSERT INTO voucher_batches(package_id,label) VALUES('2-days','Local two-day demo fixtures')
  ON CONFLICT(label) DO UPDATE SET label=excluded.label WHERE voucher_batches.package_id='2-days' RETURNING id)
  INSERT INTO vouchers(batch_id,package_id,code) SELECT batch.id,'2-days',unnest($1::text[]) FROM batch
  ON CONFLICT(code) DO NOTHING`,
-    [
       [
-        'TEST-DEMO-2D-A',
-        'TEST-DEMO-2D-B',
-        'TEST-DEMO-2D-C',
-        'TEST-DEMO-2D-D',
-        'TEST-DEMO-2D-E',
-        'TEST-DEMO-2D-F',
-        'TEST-DEMO-2D-G',
-        'TEST-DEMO-2D-H',
+        [
+          'TEST-DEMO-2D-A',
+          'TEST-DEMO-2D-B',
+          'TEST-DEMO-2D-C',
+          'TEST-DEMO-2D-D',
+          'TEST-DEMO-2D-E',
+          'TEST-DEMO-2D-F',
+          'TEST-DEMO-2D-G',
+          'TEST-DEMO-2D-H',
+        ],
       ],
-    ],
-  );
+    );
   const submission = {
     method: 'POST',
     body: JSON.stringify({ packageId: pkg.id, customerPhone: '0770000000' }),

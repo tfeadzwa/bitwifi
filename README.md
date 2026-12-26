@@ -4,7 +4,7 @@ The [public frontend](frontend/README.md) lives in `frontend/` and builds indepe
 
 ## Backend
 
-The [Ruijie Cloud integration](docs/RUIJIE.md) reads network profiles and voucher counts on demand. The local API serves the saved report to authenticated administrators. The Cloudflare frontend never loads the integration credentials.
+The [Ruijie Cloud integration](docs/RUIJIE.md) reads network profiles and voucher counts on demand. Automatic generation runs after verified payment and supports an isolated simulation. The local API serves inventory and issuance reports to authenticated administrators. The Cloudflare frontend never loads the integration credentials.
 
 Local Wi-Fi billing backend for a future Ruijie Cloud captive portal. Express 5, Node.js 24 LTS, native PostgreSQL driver and SQL migrations. The existing portal stays on Ruijie Cloud. Production startup, live payments and live SMS are disabled.
 
@@ -31,7 +31,7 @@ Invoke-RestMethod http://127.0.0.1:3000/api/v1/packages
 npm.cmd run demo
 ```
 
-The demo adds eight fixed TEST-DEMO fixtures once, places a mock two-day order, checks idempotent replay and waits for verification and simulated SMS. It compares the private voucher response and text download. Each run consumes one available test item and retains the simulated order. Checkout allows five orders per phone in five minutes. Import additional test inventory through the admin API when needed.
+The demo places a mock two-day order, checks idempotent replay and waits for verification and simulated SMS. It compares the private voucher response and text download. In inventory mode it seeds test fixtures once. For on-demand generation, run `npm.cmd run ruijie:sync` with the [local configuration](docs/RUIJIE.md), set VOUCHER_MODE=ruijie-simulated in backend/.env and restart the API. Generation mode uses the saved profile metadata and requires no imported inventory. Checkout allows five orders per phone in five minutes.
 
 To stop a foreground API, press Ctrl+C. To stop the isolated database after the API exits, use `npm.cmd run db:stop`. For development with automatic restarts use `npm.cmd run dev`.
 

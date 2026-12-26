@@ -5,12 +5,18 @@ import { limit } from './middleware/http.js';
 import { one } from './db/transaction.js';
 import { summary, eligible } from './services/checkout.js';
 import { HttpError } from './services/orders.js';
+import { planFor } from './services/issuance.js';
 
 export function routes(db, checkout, config) {
   const router = Router();
   router.use('/admin', adminRouter(db));
   router.get('/config', (_req, res) =>
-    ok(res, { paymentMode: checkout.mode, smsMode: config.smsMode, pollSeconds: 5 }),
+    ok(res, {
+      paymentMode: checkout.mode,
+      smsMode: config.smsMode,
+      voucherMode: config.voucherMode,
+      pollSeconds: 5,
+    }),
   );
   router.get('/packages/:id', async (req, res) => {
     const p = await one(
@@ -30,15 +36,19 @@ export function routes(db, checkout, config) {
   });
   router.get('/payment-methods', async (req, res) => {
     if (typeof req.query.packageId !== 'string') throw new HttpError(400, 'Supply packageId.');
-    const pkg = await one(db, 'SELECT price_cents FROM wifi_packages WHERE id=$1 AND active', [
-      req.query.packageId,
-    ]);
+    const pkg = await one(
+      db,
+      'SELECT price_cents,duration_minutes,reyee_group FROM wifi_packages WHERE id=$1 AND active',
+      [req.query.packageId],
+    );
     if (!pkg) throw new HttpError(404, 'Unknown package');
     ok(res, [
       {
         name: 'EcoCash USD',
         code: 'PZW211',
-        enabled: eligible(pkg.price_cents),
+        enabled:
+          eligible(pkg.price_cents) &&
+          (!checkout.issuer || Boolean(await planFor(db, pkg, checkout.issuer))),
         mode: checkout.mode,
       },
     ]);
@@ -61,9 +71,13 @@ export function routes(db, checkout, config) {
   router.get('/orders/:id/voucher/download', async (req, res) => {
     const { code } = await checkout.voucher(await order(req));
     res
-      .attachment('bitwifi-test.txt')
+      .attachment(checkout.mode === 'live' ? 'bitwifi.txt' : 'bitwifi-test.txt')
       .type('text/plain')
-      .send('BIT-WiFi simulation only - ' + code + '\n');
+      .send(
+        (checkout.mode === 'live' ? 'BIT-WiFi voucher - ' : 'BIT-WiFi simulation only - ') +
+          code +
+          '\n',
+      );
   });
   router.post('/orders/:id/voucher/resend', limit(4), async (req, res) => {
     await checkout.resend(await order(req));

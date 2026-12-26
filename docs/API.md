@@ -44,8 +44,9 @@ const path = '/orders/' + order.id
 for (let i = 0; i < 24; i++) {
   await new Promise(resolve => setTimeout(resolve, 5000))
   const {data} = await (await request(path + '/status')).json()
-  if (data.state === 'PAID') break
-  if (!['AWAITING_VERIFICATION','SUBMITTING'].includes(data.state)) throw Error(data.state)
+  if (data.state === 'PAID' && data.voucherStatus === 'ISSUED') break
+  if (data.voucherStatus === 'REVIEW') throw Error('Contact support with your order ID. Do not pay again.')
+  if (!['AWAITING_VERIFICATION','SUBMITTING','PAID'].includes(data.state)) throw Error(data.state)
   if (i === 23) throw Error('Still pending. Resume polling with this order later.')
 }
 const voucher = (await (await request(path + '/voucher')).json()).data
@@ -60,6 +61,8 @@ const resend = () => request(path + '/voucher/resend', {method:'POST'})
 ```
 
 Bind download, clipboard copy of voucher.code and resend to explicit user actions. Recovery currently requires the original private token. Lost-token recovery needs verified phone ownership in a later phase.
+
+The package flag ecocashUsdEligible describes the price range. Use GET /api/v1/payment-methods?packageId=... for the current purchase decision, which also checks Ruijie profile availability in generation mode. POST /orders enforces this again. A 409 RUIJIE_PROFILE_UNAVAILABLE prevents payment initiation. The separate voucherStatus progresses from WAITING to QUEUED, SENDING and ISSUED. CANCELLED and REVIEW need no further polling. Fulfillment can lag payment verification, so a paid customer must never be prompted to pay again. GET /api/v1/admin/ruijie/issuance lists jobs without codes.
 
 ## Compatibility and Postman
 

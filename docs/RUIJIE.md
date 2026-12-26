@@ -1,6 +1,6 @@
 # Ruijie Cloud backend
 
-The integration follows the [Ruijie Cloud API Reference Manual V2.0.3](https://cloud.ruijienetworks.com/help/#/ArticleList?id=7e875942927f4e3fb3e5736c8502c03c), sections 2.1, 2.2, 2.3 and 2.13. It uses the EU host associated with this project. The only POST obtains an application token. The remaining requests read projects, user groups and voucher pages. There are no configuration changes or voucher creation calls.
+The integration follows the [Ruijie Cloud API Reference Manual V2.0.3](https://cloud.ruijienetworks.com/help/#/ArticleList?id=7e875942927f4e3fb3e5736c8502c03c), sections 2.1, 2.2, 2.3 and 2.13. It uses the EU host associated with this project. The sync command reads projects, user groups and voucher pages. The separate generation adapter implements section 2.3.1 and requires both a live payment provider and a configured issuance project.
 
 ## Refresh a snapshot
 
@@ -29,8 +29,20 @@ $report.packages | Format-Table id, status, durationMatches
 
 GET /api/v1/admin/ruijie does not send requests to Ruijie. Before the first sync, syncedAt is null. A failed refresh leaves the previous report intact. Check the timestamp before making stock decisions. Counts classify voucher states as unused, in use, expired or unknown. An in-use voucher does not establish that a device is online. Code values, account names, device identifiers, voucher UUIDs and customer details are excluded from the saved report. The API matches stock by profile ID or a unique package name when the ID is absent.
 
-## Decisions before sales
+## Profile selection
 
-The public site advertises unlimited data. The report compares total-duration profiles in minutes, excluding daily recurring profiles. Ruijie uses a zero quota for unlimited data. The report highlights missing durations, quota mismatches and ambiguous or missing mappings. A duration and quota match still needs manual review of SSID, device count, speed limits and policy. A profile name alone is insufficient. The optional reyeeGroup mapping refers to the authentication profile ID, distinct from the project and numeric user group IDs.
+The operator intentionally configures finite quotas. The backend displays them for reference and ignores them when matching profiles. Ruijie still enforces the configured limits. Standard passes require one device, total-duration mode, the exact number of minutes and either no SSID restriction or BIT-WiFi. A unique candidate matches automatically. Resolve ambiguous candidates by setting reyeeGroup to the authentication profile ID through the package admin API. A stale explicit mapping blocks checkout. The six-device family plan cannot fulfill a standard monthly order.
 
-The local checkout continues using TEST- fixtures. Real stock is separate. Before issuing real vouchers, confirm the terms, decide whether to pre-provision or generate after verification, implement durable reconciliation for ambiguous creation requests and test with explicit authorization. Never issue real access from a mock or sandbox payment.
+Create single-device profiles for five days (7,200 minutes), three weeks (30,240 minutes) and 30 days (43,200 minutes). Run the sync command again after changes. No checkout restart is needed to pick up refreshed mappings. Keep the two-hour plan off the public site as configured.
+
+## Automatic generation
+
+The local server supports VOUCHER_MODE=inventory for imported test fixtures and VOUCHER_MODE=ruijie-simulated for on-demand test vouchers using synced profile metadata. Restart the server after changing the mode. Both mock and sandbox payments are restricted to test vouchers. Production configuration remains disabled. No live payment adapter or live SMS transport is provisioned.
+
+1. Checkout pins the project ID, numeric user group ID, authentication profile ID and duration before initiating payment. Live orders require a snapshot less than 24 hours old from the configured project. Schedule periodic syncs before launch.
+2. Independent verification checks the payment reference, amount, currency, success status and live merchant reference. The same transaction records PAID and queues one issuance per order. A callback only schedules a payment check.
+3. The worker commits its claim, rechecks the pinned live profile and sends one POST to /service/api/open/auth/voucher/create/{groupId}. The request includes quantity 1, profile, userGroupId and the order UUID as the comment. The response must contain exactly one unused voucher for the specified profile.
+4. A single transaction records the unique Ruijie UUID and voucher code and queues the SMS. Retrieve or download the same voucher using the order token. The database holds voucher codes, so restrict database and backup access before production.
+5. A proven pre-submission failure retries after 30, 60 and 120 seconds. Unclear POST outcomes, changed profiles, conflicting receipts and interrupted claims enter REVIEW. Payment remains PAID. Look up the order UUID in Ruijie and compare the profile and creation time before resolving a case. Do not repeat a charge or creation request. Automatic reconciliation of uncertain remote writes is not available.
+
+Before any real sales, provision and validate live payment and SMS adapters separately, protect production secrets, rotate the shared application secret and verify an authorized end-to-end issuance. The current local server cannot generate usable network access.

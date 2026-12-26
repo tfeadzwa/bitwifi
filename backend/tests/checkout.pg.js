@@ -11,6 +11,7 @@ import { deliver, mockSms } from '../src/services/sms.js';
 import { one } from '../src/db/transaction.js';
 import { sweep, startWorkers } from '../src/jobs/worker.js';
 import { budget, sync } from '../src/services/ruijie-sync.js';
+import { issuanceChecks } from './issuance.pg.js';
 
 const secret = () => randomBytes(32).toString('hex');
 test('PostgreSQL checkout with injected providers', async (t) => {
@@ -113,15 +114,22 @@ test('PostgreSQL checkout with injected providers', async (t) => {
     assert.equal((await call('/packages/trial')).data.priceCents, 250);
   });
   await t.test(
-    'protected Ruijie snapshot checks quotas without mixing live and mock stock',
+    'protected Ruijie snapshot accepts finite quotas without mixing live and mock stock',
     async () => {
       assert.equal((await call('/admin/ruijie')).status, 401);
       assert.equal((await call('/admin/ruijie', admin)).data.syncedAt, null);
       const cloud = {
         async profiles() {
           return [
-            { profileId: 'a', name: 'Daily', minutes: 1440, durationMode: 0, quotaMB: 500 },
-            { profileId: 'b', name: '30min', minutes: 30, durationMode: 0, quotaMB: 0 },
+            {
+              profileId: 'a',
+              name: 'Daily',
+              minutes: 1440,
+              durationMode: 0,
+              quotaMB: 500,
+              devices: 1,
+            },
+            { profileId: 'b', name: '30min', minutes: 30, durationMode: 0, quotaMB: 0, devices: 1 },
             { profileId: 'c', name: 'Recurring', minutes: 60, durationMode: 1, quotaMB: 0 },
           ];
         },
@@ -132,7 +140,7 @@ test('PostgreSQL checkout with injected providers', async (t) => {
       await sync(db, cloud, 42);
       const snapshot = (await call('/admin/ruijie', admin)).data;
       const byId = (id) => snapshot.packages.find((p) => p.id === id);
-      assert.equal(byId('1-day').status, 'QUOTA_MISMATCH');
+      assert.equal(byId('1-day').status, 'MATCHED');
       assert.equal(byId('1-hour').status, 'NO_DURATION_MATCH');
       assert.deepEqual(byId('30-minutes').candidates, ['b']);
       assert.equal(snapshot.inventory.unused, 10);
@@ -310,6 +318,7 @@ test('PostgreSQL checkout with injected providers', async (t) => {
       }
     },
   );
+  await issuanceChecks(t, db);
   await t.test('inventory and reports omit codes, logout invalidates session', async () => {
     for (const name of [
       'orders',
@@ -317,6 +326,7 @@ test('PostgreSQL checkout with injected providers', async (t) => {
       'vouchers/inventory',
       'vouchers/batches',
       'reports',
+      'ruijie/issuance',
       'customers',
       'audit',
       'payments',
