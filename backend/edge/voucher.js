@@ -31,7 +31,7 @@ export function voucherSms(order, code, kind, key) {
   ];
   if (key) {
     if (!/^[A-Za-z0-9_-]{22}$/.test(key)) throw Error('Invalid voucher key');
-    lines.push('', 'Download voucher (Link expires in 10 minutes) https://bitwifi.co.zw/#v=' + key);
+    lines.push('', 'Download voucher (10-minute link) https://bitwifi.co.zw/#v=' + key);
   }
   lines.push('', 'Thank you for choosing BIT-WiFi!');
   return lines.join('\n');

@@ -8,7 +8,7 @@ import { voucherSms } from '../edge/voucher.js';
 const paid_at = Date.parse('2026-12-27T16:51:00Z');
 const key = 'a-Z_12' + 'x'.repeat(16);
 
-test('purchase and recovery put the download URL on the same line as the expiry notice', () => {
+test('30-minute voucher with a six-character code uses 248 purchase and 252 recovery characters', () => {
   const order = { minutes: 30, amount_cents: 25, paid_at };
   const details = `
 
@@ -17,14 +17,15 @@ Package: 30 Minutes
 Amount Paid: $0.25
 Purchased: 27 Dec 2026, 18:51
 
-Download voucher (Link expires in 10 minutes) https://bitwifi.co.zw/#v=${key}
+Download voucher (10-minute link) https://bitwifi.co.zw/#v=${key}
 
 Thank you for choosing BIT-WiFi!`;
   const purchase = voucherSms(order, '0abC12', 'PURCHASE', key);
   const recovery = voucherSms(order, '0abC12', 'RECOVERY', key);
   assert.equal(purchase, 'Your BIT-WiFi voucher payment was successful!' + details);
   assert.equal(recovery, 'Your BIT-WiFi voucher was successfully recovered!' + details);
-  assert.ok(purchase.length <= 306 && recovery.length <= 306);
+  assert.equal(purchase.length, 248);
+  assert.equal(recovery.length, 252);
   assert.throws(() => voucherSms(order, '0abC12', 'RECOVERY', 'bad'), /Invalid voucher key/);
   assert.throws(
     () => voucherSms({ ...order, paid_at: null }, '0abC12', 'PURCHASE', key),
@@ -50,7 +51,7 @@ test('code and plan remain available when optional voucher link storage fails', 
   for (const kind of ['PURCHASE', 'RECOVERY']) {
     const text = voucherSms(order, '000123', kind, null);
     assert.ok(text.includes('\n\nVoucher: 000123\nPackage: 1 Week\nAmount Paid: $3.00'));
-    assert.doesNotMatch(text, /https|expires|download/i);
+    assert.doesNotMatch(text, /https|10-minute link|download/i);
     assert.ok(text.endsWith('Purchased: 1 Jan 2027, 00:05\n\nThank you for choosing BIT-WiFi!'));
   }
 });
