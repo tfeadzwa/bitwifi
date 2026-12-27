@@ -93,7 +93,7 @@ export async function sendVoucher(e, id, notificationId = null) {
     }
     const order = await first(
       e,
-      "SELECT id,phone_cipher,voucher_cipher,amount_cents,minutes FROM orders WHERE id=? AND (source='checkout' OR ?='RECOVERY') AND phone_hash IS NOT NULL AND sms_requested=1 AND state='PAID' AND voucher_status='ISSUED'",
+      "SELECT id,phone_cipher,voucher_cipher,amount_cents,minutes,paid_at FROM orders WHERE id=? AND (source='checkout' OR ?='RECOVERY') AND phone_hash IS NOT NULL AND sms_requested=1 AND state='PAID' AND voucher_status='ISSUED'",
       id,
       claimed.kind,
     );

@@ -11,28 +11,40 @@ function smsPackage(minutes) {
   return minutes + (minutes === 1 ? ' Minute' : ' Minutes');
 }
 
+const harareTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Africa/Harare',
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
 export function voucherSms(order, code, kind, key) {
-  const purchase = kind === 'PURCHASE';
-  const title = purchase ? 'Payment successful!' : 'Voucher recovered!';
-  const price = purchase ? '\nPaid: $' + (order.amount_cents / 100).toFixed(2) : '';
-  const voucher = 'Voucher: ' + code;
-  const body = `BIT-WiFi\n${title}\n\n${voucher}\nPackage: ${smsPackage(order.minutes)}${price}`;
-  if (!key) return body;
-  if (!/^[A-Za-z0-9_-]{22}$/.test(key)) throw Error('Invalid voucher key');
-  const url = 'https://bitwifi.co.zw/#v=' + key;
-  const message = body + '\n\nView or download (10 min):\n' + url;
-  if (message.length <= 160) return message;
-  // Preserve the entire code and link even for a 48-character Ruijie voucher.
-  const compact = purchase ? 'BIT-WiFi' : 'BIT-WiFi recovered';
-  return `${compact}\n${voucher}\n${duration(order.minutes)}${price}\n\nView/download:\n${url}`;
+  if (!Number.isFinite(order.paid_at)) throw Error('Missing payment time');
+  const lines = [
+    kind === 'PURCHASE'
+      ? 'Your BIT-WiFi voucher payment was successful!'
+      : 'Your BIT-WiFi voucher was successfully recovered!',
+    '',
+    'Voucher: ' + code,
+    '',
+    'Package: ' + smsPackage(order.minutes),
+    'Amount Paid: $' + (order.amount_cents / 100).toFixed(2),
+    'Purchased: ' + harareTime.format(order.paid_at),
+  ];
+  if (key) {
+    if (!/^[A-Za-z0-9_-]{22}$/.test(key)) throw Error('Invalid voucher key');
+    lines.push(
+      '',
+      'View or download your voucher',
+      '(Link expires in 10 minutes)',
+      'https://bitwifi.co.zw/#v=' + key,
+    );
+  }
+  lines.push('', 'Thank you for choosing BIT-WiFi!');
+  return lines.join('\n');
 }
 
 export function voucherTicket(order, code) {
-  const issued = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Africa/Harare',
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(order.issued_at);
+  const issued = harareTime.format(order.issued_at);
   return [
     'BIT-WiFi  |  Paid voucher',
     '-------------------------',

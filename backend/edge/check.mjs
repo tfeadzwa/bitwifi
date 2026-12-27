@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { phoneHash, seal } from './shared.js';
+import { voucherSms } from './voucher.js';
 import { encryptPayload, decryptPayload } from '../src/services/pesepay.js';
 const { Miniflare, Response, convertV4MiniflareOptions } = createRequire(
   process.env.WRANGLER_PACKAGE || import.meta.url,
@@ -392,14 +393,14 @@ try {
   assert.equal(messages[0].destination, '263781234567');
   assert.equal(issuedVouchers[0].phone, order.customerPhone);
   assert.equal(issuedVouchers[0].comment, a.id);
-  const viewKey = (message) => message.messageText.match(/#v=([A-Za-z0-9_-]{22})$/)[1];
+  const viewKey = (message) => message.messageText.match(/#v=([A-Za-z0-9_-]{22})$/m)[1];
+  const expectedSms = async (id, kind, key) => {
+    const { paid_at } = await db.prepare('SELECT paid_at FROM orders WHERE id=?').bind(id).first();
+    return voucherSms({ paid_at, minutes: 30, amount_cents: 25 }, 'SAMPLE1', kind, key);
+  };
   const view = (key, status = 200) => call('vouchers/view', null, { key }, status);
   const purchaseKey = viewKey(messages[0]);
-  assert.equal(
-    messages[0].messageText,
-    'BIT-WiFi\nPayment successful!\n\nVoucher: SAMPLE1\nPackage: 30 Minutes\nPaid: $0.25\n\nView or download (10 min):\nhttps://bitwifi.co.zw/#v=' +
-      purchaseKey,
-  );
+  assert.equal(messages[0].messageText, await expectedSms(a.id, 'PURCHASE', purchaseKey));
   const purchased = await view(purchaseKey);
   assert.equal(purchased.id, a.id);
   assert.equal(purchased.code, 'SAMPLE1');
@@ -498,6 +499,11 @@ try {
   assert.deepEqual(await recover('0781234500'), unknown);
   assert.equal(messages.length, 2);
   // Immediate recovery of the latest paid voucher, even when purchase SMS was unconfirmed.
+  // A distinct payment time catches accidental use of the recovery or issuance time.
+  await db
+    .prepare('UPDATE orders SET paid_at=? WHERE id=?')
+    .bind(Date.now() - 3600000, last.id)
+    .run();
   const responses = await Promise.all([recover('+263781234567'), recover(order.customerPhone)]);
   assert.deepEqual(
     responses.filter((r) => r.accepted),
@@ -523,8 +529,7 @@ try {
   );
   assert.equal(
     messages[2].messageText,
-    'BIT-WiFi\nVoucher recovered!\n\nVoucher: SAMPLE1\nPackage: 30 Minutes\n\nView or download (10 min):\nhttps://bitwifi.co.zw/#v=' +
-      viewKey(messages[2]),
+    await expectedSms(last.id, 'RECOVERY', viewKey(messages[2])),
   );
   assert.equal(
     (await db.prepare("SELECT count(*) n FROM notifications WHERE kind='RECOVERY'").first()).n,
