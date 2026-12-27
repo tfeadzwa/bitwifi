@@ -1,4 +1,5 @@
 import './checkout.css'
+import { voucherPdf } from './voucher-pdf.js'
 import { playSmsConfirmation } from './motion.js'
 import {
   createElement,
@@ -361,17 +362,17 @@ export function setupCheckout(dialog, viewFragment = '') {
     }, 2000)
   }
 
-  function downloadVoucher(ticket, id) {
+  function downloadVoucher(voucher) {
     const link = document.createElement('a')
-    const url = URL.createObjectURL(new Blob([ticket], { type: 'text/plain;charset=utf-8' }))
+    const url = URL.createObjectURL(voucherPdf(voucher))
     link.href = url
-    link.download = 'BIT-WiFi-' + id.slice(0, 8) + '.txt'
+    link.download = 'BIT-WiFi-voucher-' + voucher.id.slice(0, 8) + '.pdf'
     document.body.append(link)
     link.click()
     link.remove()
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   }
-  function displayVoucher({ code, ticket, duration, id, amountCents, smsStatus }, active) {
+  function displayVoucher({ code, duration, id, amountCents, smsStatus }, active) {
     screen(
       'Your Wi-Fi voucher',
       (duration ? duration + ' · ' + amount(amountCents) + ' paid. ' : '') +
@@ -385,18 +386,10 @@ export function setupCheckout(dialog, viewFragment = '') {
     sms.setAttribute('role', 'status')
     content.append(output, sms)
     if (active) showSmsStatus(sms, id, smsStatus, active)
-    else sms.textContent = 'This link has been used. Download your voucher before closing.'
+    else sms.textContent = 'This link has been used. Save your voucher as a PDF before closing.'
     const download = button('Download voucher', () => {
       try {
-        downloadVoucher(
-          ticket ||
-            'BIT-WiFi voucher: ' +
-              code +
-              '\nOrder: ' +
-              id +
-              '\nJoin BIT-WiFi and enter this code on the sign-in page.',
-          id,
-        )
+        downloadVoucher({ code, duration, id, amountCents })
       } catch {
         download.textContent = 'Download unavailable. Copy below.'
       }
@@ -437,10 +430,10 @@ export function setupCheckout(dialog, viewFragment = '') {
       if (order.createdAt) started = order.createdAt
       const { state, voucherStatus, smsStatus, id } = order
       if (state === 'PAID' && voucherStatus === 'ISSUED') {
-        const { code, ticket, duration } = await request('/' + id + '/voucher')
+        const { code, duration } = await request('/' + id + '/voucher')
         if (!active()) return
         displayVoucher(
-          { code, ticket, duration, id, amountCents: order.amountCents, smsStatus },
+          { code, duration, id, amountCents: order.amountCents, smsStatus },
           active,
         )
       } else if (state === 'FAILED') {
@@ -667,7 +660,7 @@ export function setupCheckout(dialog, viewFragment = '') {
           'Request received!',
           'If you have a valid voucher, we’ll send the code by SMS to the number ending in ' +
             customerPhone.slice(-4) +
-            '.',
+            '. To save a PDF, open the private link in the SMS within 10 minutes.',
           CircleCheck,
           'complete',
         )
@@ -716,7 +709,7 @@ export function setupCheckout(dialog, viewFragment = '') {
     if (!/^[A-Za-z0-9_-]{22}$/.test(key)) return unavailable()
     screen(
       'Your private voucher',
-      'Open this link once within 10 minutes of the SMS. You can then copy your code or download a receipt. No payment needed.',
+      'You can use this link once within 10 minutes of the SMS. View your code, then download your voucher as a PDF. No payment needed.',
       Ticket,
     )
     const show = button('View voucher', async () => {
@@ -736,7 +729,7 @@ export function setupCheckout(dialog, viewFragment = '') {
         if (response.status === 410) return unavailable()
         if (!response.ok) throw Error()
         const result = await response.json()
-        if (!result.data?.code || !result.data?.ticket) throw Error()
+        if (!result.data?.code || !result.data?.id) throw Error()
         if (current !== version || !dialog.open) return
         displayVoucher(result.data)
         support(result.data.id)

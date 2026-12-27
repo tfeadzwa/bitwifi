@@ -5,6 +5,18 @@ import { readFileSync } from 'node:fs'
 const headers = readFileSync('public/_headers', 'utf8')
 const policy = headers.match(/Content-Security-Policy: (.+)/)[1]
 
+async function checkVoucherPdf(file, code, id) {
+  expect(file.suggestedFilename()).toBe('BIT-WiFi-voucher-' + id.slice(0, 8) + '.pdf')
+  const pdf = readFileSync(await file.path(), 'ascii')
+  expect(pdf).toMatch(/^%PDF-1\.4/)
+  for (const field of [code, id, '30 min', 'USD 0.25', 'How to connect', 'Keep this voucher private.'])
+    expect(pdf).toContain(field)
+  expect(pdf).not.toContain('0781234567')
+  expect(pdf).not.toContain('#v=')
+  const offset = Number(pdf.match(/startxref\n(\d+)\n%%EOF\n$/)[1])
+  expect(pdf.slice(offset)).toMatch(/^xref\n/)
+}
+
 const test = base.extend({
   baseURL: async ({}, use) => {
     const server = await preview({
@@ -82,8 +94,7 @@ test('mobile EcoCash recovers a lost payment response without a second charge', 
   const saved = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download voucher' }).click()
   const file = await saved
-  expect(file.suggestedFilename()).toBe('BIT-WiFi-11111111.txt')
-  expect(readFileSync(await file.path(), 'utf8')).toBe(ticket)
+  await checkVoucherPdf(file, 'SAMPLE1', order.id)
   await page.context().setOffline(false)
   expect(await page.locator('#plan').evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true)
   await page.getByText('I saved my code · Finish').click()
@@ -213,6 +224,7 @@ test('forgotten voucher recovery takes only the original number and never shows 
   await expect(page.locator('#terms')).not.toContainText('0781234567')
   await expect(page.locator('#plan-heading')).toHaveText('Request received!')
   await expect(page.locator('#terms')).toContainText('by SMS')
+  await expect(page.locator('#terms')).toContainText('within 10 minutes')
   await expect(page.locator('.sms-confirmation .checkout-badge > svg')).toBeVisible()
   await expect(page.locator('.sms-animation')).toHaveCount(0)
   await expect(page.locator('.checkout')).toHaveText('Done')
@@ -353,7 +365,7 @@ test('private SMS link opens once on demand, then downloads offline without a pa
   const saved=page.waitForEvent('download')
   await page.getByRole('button',{name:'Download voucher'}).click()
   const file=await saved
-  expect(readFileSync(await file.path(),'utf8')).toBe(ticket)
+  await checkVoucherPdf(file, 'PRIVATE1', id)
   await page.context().setOffline(false)
   await page.getByText('I saved my code · Finish').click()
   await page.goto('/#v='+key)
