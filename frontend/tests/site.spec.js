@@ -377,42 +377,24 @@ test('private SMS link opens once on demand, then downloads offline without a pa
   expect(calls).toHaveLength(2)
 })
 
-test('mobile pilot requires review, submits once and recovers a voucher on refresh', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 750 })
-  const submissions = []
-  let paid = false
-  await page.route('**/pilot/api/*', async route => {
-    const req = route.request()
-    if (req.headers().authorization !== 'Bearer test-access') return route.fulfill({ status: 401 })
-    if (req.url().endsWith('/purchase')) submissions.push(req.postDataJSON())
-    const order = paid ? { state: 'ISSUED', code: 'TEST-CODE' } : submissions.length ?
-      { state: 'PENDING' } : { state: 'READY', plans: [{ id: '30-minutes', time: '30 minutes', cents: 25 }] }
-    return route.fulfill({ json: order })
+test('retired pilot paths only load the public site without private API requests', async ({ page }) => {
+  const redirects = readFileSync('dist/_redirects', 'utf8').trim().split(/\r?\n/)
+  expect(redirects).toContain('/pilot / 301')
+  expect(redirects).toContain('/pilot/* / 301')
+  const requests = []
+  page.on('request', request => {
+    if (request.url().includes('/pilot/api/')) requests.push(request.url())
   })
-  await page.goto('/pilot/')
-  await page.locator('#access').fill('bad-code')
-  await page.getByText('View Wi-Fi plans').click()
-  await expect(page.getByText('Check your private access code.')).toBeVisible()
-  await page.locator('#access').fill('test-access')
-  await page.getByText('View Wi-Fi plans').click()
-  await page.locator('.pilot-options button').first().click()
-  await page.locator('#mobile').fill('0770000000')
-  await page.getByText('Review payment').click()
-  await expect(page.locator('.pilot [role=alert]')).toBeVisible()
-  await page.locator('#mobile').fill('+263 78 123 4567')
-  await page.getByText('Review payment').click()
-  expect(submissions).toEqual([])
-  await page.getByText('Pay USD $0.25').click()
-  await expect(page.getByText('Check your phone', { exact: true })).toBeVisible()
-  paid = true
-  await page.reload()
-  await expect(page.locator('.pilot output')).toHaveText('TEST-CODE')
-  await expect(page.locator('#request-plan')).toBeHidden()
-  expect(submissions).toEqual([{ phone: '0781234567', id: '30-minutes', cents: 25 }])
-  await page.getByLabel('Close plan').click()
-  await page.locator('button.pass').first().click()
-  await expect(page.locator('#request-plan')).toBeVisible()
-  await expect(page.locator('.pilot')).toBeHidden()
+  await page.addInitScript(() => sessionStorage.setItem('pilot-key', 'retired-test-key'))
+  await page.setViewportSize({ width: 375, height: 750 })
+  // Vite preview serves the SPA fallback without applying Pages redirects.
+  for (const path of ['/pilot', '/pilot/']) {
+    await page.goto(path)
+    await expect(page.locator('.retrieve-code')).toBeVisible()
+    await expect(page.locator('.pilot, .pilot-open, #access')).toHaveCount(0)
+    await expect(page.locator('#plan')).not.toBeVisible()
+  }
+  expect(requests).toEqual([])
 })
 
 test('welcome, on-demand illustrations, and motion', async ({ page }) => {

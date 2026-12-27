@@ -1,8 +1,8 @@
-# Private BIT-WiFi voucher recovery
+# Retired private checkout
 
-The single live purchase is complete. Visit [the pilot](https://bitwifi.co.zw/pilot/) and use the private code from the ignored operator file `backend/.local/pilot-access.txt` to retrieve the issued voucher. Keep both codes private. Do not send another payment.
+The one-time purchase is complete. Cloudflare Pages redirects old pilot bookmarks to the main site, and the Worker no longer serves the private API. Use [SMS recovery](https://bitwifi.co.zw/#recover) for eligible vouchers or contact support. Do not pay again to recover a code.
 
-The [Cloudflare billing Worker](CLOUDFLARE.md) reads this order from D1. The original Durable Object remains a read-only fallback. The production configuration is `backend/edge/wrangler.jsonc`. The pilot configuration below is for offline testing only.
+The [Cloudflare billing Worker](CLOUDFLARE.md) retains the original paid order in D1 and its read-only import source. The production configuration is `backend/edge/wrangler.jsonc`. The pilot configuration below is for offline testing only.
 
 ## Historical pilot test
 

@@ -1,6 +1,6 @@
 # BIT-WiFi billing operations
 
-Cloudflare Pages serves the website. The Worker named `bitwifi-private-pilot` serves [the live catalogue](https://bitwifi.co.zw/api/v1/packages), [readiness](https://bitwifi.co.zw/api/v1/ready), the billing API under `/api/v1/` and the existing private voucher at `/pilot/`. Keep that Worker name and the original Durable Object binding for continuity. No local computer, public tunnel, VPS or additional DNS record is needed.
+Cloudflare Pages serves the website. The Worker named `bitwifi-private-pilot` serves [the live catalogue](https://bitwifi.co.zw/api/v1/packages), [readiness](https://bitwifi.co.zw/api/v1/ready), and the billing API under `/api/v1/`. The private checkout and its API are retired. Pages redirects old pilot URLs to the homepage. Keep that Worker name and the original Durable Object binding for continuity. No local computer, public tunnel, VPS or additional DNS record is needed.
 
 Use **backend/edge/wrangler.jsonc** for production. The older pilot config is for offline regression testing only. Redeploying it would disconnect the D1 API. The Express server and PostgreSQL cluster remain isolated development tools. No development orders, passwords or stock were copied to D1.
 
@@ -34,7 +34,7 @@ Use username `admin` with `admin-password.txt` for package management and manual
 
 ## Payments
 
-The public site offers EcoCash USD on eligible packages. Set `CHECKOUT_ENABLED=false` in the edge configuration and deploy to pause new payments while preserving reconciliation, SMS and retrieval. The private pilot allows retrieval only. The captive portal remains separate.
+The public site offers EcoCash USD on eligible packages. Set `CHECKOUT_ENABLED=false` in the edge configuration and deploy to pause new payments while preserving reconciliation, SMS and retrieval. The captive portal remains separate.
 
 Store `INBOXIQ_USERNAME`, `INBOXIQ_PASSWORD` and `INBOXIQ_API_KEY` as Worker secrets. With these configured, a verified purchase queues a single voucher SMS to the paying wallet as part of issuance. Customer phone numbers and voucher codes stay encrypted in D1. The SMS record contains status and a provider reference. Linking the original pilot enables recovery only and never queues another purchase SMS.
 

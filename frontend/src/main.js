@@ -53,11 +53,7 @@ const price = cents => '$' + (cents / 100).toFixed(2)
 const plan = document.querySelector('#plan')
 const whatsapp = document.querySelector('#whatsapp').href
 const family = document.querySelector('#passes .family')
-const pilot = location.pathname === '/pilot/'
-const checkout = pilot ? null : setupCheckout(plan, viewFragment)
-if (pilot) {
-  import('./pilot.js').then(({ startPilot }) => startPilot(plan, plans))
-}
+const checkout = setupCheckout(plan, viewFragment)
 for (const offer of plans) {
   const { time, cents, icon } = offer
   const card = document.createElement('article')

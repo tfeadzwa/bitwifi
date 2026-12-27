@@ -1,15 +1,4 @@
-import {
-  json,
-  fail,
-  same,
-  digest,
-  statement,
-  first,
-  seal,
-  unseal,
-  provider,
-  origin,
-} from './shared.js';
+import { json, fail, digest, statement, first, seal, unseal, provider, origin } from './shared.js';
 import { verifiedLivePayment } from '../src/services/verification.js';
 
 // The original namespace is preserved as a read-only migration source.
@@ -88,31 +77,4 @@ export async function migratePilot(e) {
     ),
   ]);
   return { imported: true, verified: true };
-}
-export async function pilot(req, e, path) {
-  if (req.method !== 'POST' || !['status', 'callback', 'purchase'].includes(path))
-    fail(404, 'Unknown route.');
-  if (path === 'callback') {
-    if (!same(req.headers.get('authorization'), e.PESEPAY_INTEGRATION_KEY))
-      fail(401, 'Unauthorized.');
-    return json({}, 202);
-  }
-  if (
-    !e.PILOT_ACCESS ||
-    req.headers.get('origin') !== origin ||
-    !same(req.headers.get('authorization'), 'Bearer ' + e.PILOT_ACCESS)
-  )
-    fail(401, 'Unauthorized.');
-  if (path === 'purchase') fail(403, 'Pilot purchases are closed.');
-  const o = await first(
-    e,
-    "SELECT * FROM orders WHERE source='pilot' AND token_hash=?",
-    digest(e.PILOT_ACCESS),
-  );
-  if (!o) {
-    const saved = await original(e);
-    return json({ id: saved.id, state: 'ISSUED', code: saved.code });
-  }
-  if (o.state !== 'PAID' || o.voucher_status !== 'ISSUED') fail(409, 'Order needs review.');
-  return json({ id: o.id, state: 'ISSUED', code: unseal(e, o.voucher_cipher, 'voucher:' + o.id) });
 }

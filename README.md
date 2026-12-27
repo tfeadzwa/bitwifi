@@ -2,7 +2,7 @@
 
 The [public frontend](frontend/README.md) lives in `frontend/` and builds independently for Cloudflare Pages. It is the intended landing page after hotspot sign-in.
 
-The [operator dashboard](https://admin.bitwifi.co.zw/) and [live billing API](docs/CLOUDFLARE.md) run on Cloudflare Workers and D1. Eligible plans support EcoCash USD, automatic Ruijie issuance and InboxIQ voucher SMS. The [private pilot](docs/PILOT.md) retrieves the original voucher.
+The [operator dashboard](https://admin.bitwifi.co.zw/) and [live billing API](docs/CLOUDFLARE.md) run on Cloudflare Workers and D1. Eligible plans support EcoCash USD, automatic Ruijie issuance and InboxIQ voucher SMS. The [private pilot](docs/PILOT.md) is retired. Use [SMS recovery](https://bitwifi.co.zw/#recover) for eligible vouchers.
 
 ## Local development backend
 

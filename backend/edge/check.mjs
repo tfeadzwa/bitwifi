@@ -354,7 +354,11 @@ try {
     null,
     'PATCH',
   );
-  assert.equal((await call('/pilot/api/status', env.PILOT_ACCESS, {})).code, pilot.code);
+  assert.ok(!config.routes.some(({ pattern }) => pattern.includes('/pilot')));
+  for (const path of ['status', 'purchase', 'callback']) {
+    const retired = await call('/pilot/api/' + path, env.PILOT_ACCESS, {}, 404);
+    assert.equal(retired.code, undefined);
+  }
   assert.equal((await call('admin/reports', viewer))[0].live_total_cents, 25);
   assert.equal(messages.length, 0);
   await call('admin/packages/30-minutes', admin, { lowStock: 6 }, 200, null, 'PATCH');
@@ -673,7 +677,7 @@ try {
   );
   await view(keyFromSms, 410);
   assert.deepEqual([charges, issued], before);
-  assert.equal((await call('/pilot/api/status', env.PILOT_ACCESS, {})).code, pilot.code);
+  await call('/pilot/api/status', env.PILOT_ACCESS, {}, 404);
   async function pendingOrder(customerPhone) {
     scenario = 'PROCESSING';
     const access = secret();

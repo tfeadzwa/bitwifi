@@ -1,6 +1,5 @@
 import { all, first, ok, fail, json, origin } from './shared.js';
 import { matchProfile } from '../src/services/ruijie-policy.js';
-import { pilot } from './legacy.js';
 export { PilotCheckout } from './legacy.js';
 import { admin, snapshot, refresh, adminOrigin } from './admin.js';
 import { purchase, retrieve, scheduled, signal } from './orders.js';
@@ -65,7 +64,6 @@ async function route(req, e, ctx, portal) {
     if (url.pathname === '/api/v1/vouchers/recover') return recoveryWait('NETWORK');
     fail(429, 'Try later.');
   }
-  if (url.pathname.startsWith('/pilot/api/')) return pilot(req, e, url.pathname.slice(11));
   if (!url.pathname.startsWith('/api/v1/')) fail(404, 'Not found.');
   const path = url.pathname.slice(8);
   if (path === 'webhooks/pesepay' && method === 'POST') return signal(req, e, ctx);
