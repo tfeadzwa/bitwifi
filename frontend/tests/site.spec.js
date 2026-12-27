@@ -85,6 +85,20 @@ test('mobile EcoCash recovers a lost payment response without a second charge', 
   smsStatus = 'SUBMITTED'
   await expect(page.locator('.checkout')).toContainText('submitted for SMS')
   if(process.env.CHECKOUT_PREVIEW) await page.screenshot({path:'../backend/.local/voucher-phone.png',animations:'disabled'})
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async value => { window.copiedVoucher = value } },
+    })
+  })
+  const copy = page.locator('.voucher-field button')
+  await expect(copy).toHaveAccessibleName('Copy')
+  await expect(page.getByRole('button', { name: 'Copy voucher' })).toHaveCount(0)
+  const bounds = await copy.boundingBox()
+  await copy.locator('svg').click()
+  await expect(copy).toHaveAccessibleName('Copied')
+  expect(await page.evaluate(() => window.copiedVoucher)).toBe('SAMPLE1')
+  expect(await copy.boundingBox()).toEqual(bounds)
+  await expect(copy).toHaveAccessibleName('Copy')
   await page.keyboard.press('Escape')
   smsStatus = 'REVIEW'
   await page.getByRole('button', { name: 'View my order' }).click()
@@ -361,6 +375,12 @@ test('private SMS link opens once on demand, then downloads offline without a pa
   expect(calls[0].postDataJSON()).toEqual({key})
   expect(await page.evaluate(()=>JSON.stringify(sessionStorage)+JSON.stringify(localStorage))).not.toContain(key)
   if(process.env.CHECKOUT_PREVIEW) await page.screenshot({path:'../backend/.local/recovered-phone.png',animations:'disabled'})
+  await page.setViewportSize({width:320,height:680})
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await page.locator('.voucher-field button').click()
+  await expect(page.locator('.copy-hint')).toContainText('selected code')
+  expect(await page.evaluate(() => window.getSelection().toString())).toBe('PRIVATE1')
+  expect(await page.locator('#plan').evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true)
   await page.context().setOffline(true)
   const saved=page.waitForEvent('download')
   await page.getByRole('button',{name:'Download voucher'}).click()

@@ -9,6 +9,7 @@ import {
   CircleCheck,
   CircleAlert,
   MessageSquareText,
+  Copy,
   Check,
   RefreshCw,
   Download,
@@ -372,6 +373,39 @@ export function setupCheckout(dialog, viewFragment = '') {
     link.remove()
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   }
+  function voucherField(code) {
+    const field = document.createElement('div')
+    field.className = 'voucher-field'
+    const output = document.createElement('output')
+    output.setAttribute('aria-label', 'Voucher code')
+    output.textContent = code
+    const copy = document.createElement('button')
+    copy.type = 'button'
+    copy.className = 'copy-voucher'
+    copy.setAttribute('aria-live', 'polite')
+    const hint = document.createElement('p')
+    hint.className = 'copy-hint'
+    hint.setAttribute('role', 'status')
+    const reset = () => copy.replaceChildren(createElement(Copy), 'Copy')
+    reset()
+    let resetTimer
+    copy.onclick = async () => {
+      clearTimeout(resetTimer)
+      hint.textContent = ''
+      try {
+        await navigator.clipboard.writeText(code)
+        copy.replaceChildren(createElement(Check), 'Copied')
+        resetTimer = setTimeout(reset, 2000)
+      } catch {
+        if (!field.isConnected) return
+        reset()
+        window.getSelection()?.selectAllChildren(output)
+        hint.textContent = 'Use your device’s Copy option to copy the selected code.'
+      }
+    }
+    field.append(createElement(Ticket), output, copy)
+    content.append(field, hint)
+  }
   function displayVoucher({ code, duration, id, amountCents, smsStatus }, active) {
     screen(
       'Your Wi-Fi voucher',
@@ -380,33 +414,20 @@ export function setupCheckout(dialog, viewFragment = '') {
       CircleCheck,
       'complete',
     )
-    const output = document.createElement('output')
-    output.textContent = code
+    voucherField(code)
     const sms = document.createElement('p')
     sms.setAttribute('role', 'status')
-    content.append(output, sms)
+    content.append(sms)
     if (active) showSmsStatus(sms, id, smsStatus, active)
     else sms.textContent = 'This link has been used. Save your voucher as a PDF before closing.'
     const download = button('Download voucher', () => {
       try {
         downloadVoucher({ code, duration, id, amountCents })
       } catch {
-        download.textContent = 'Download unavailable. Copy below.'
+        download.textContent = 'Download unavailable. Copy the code above.'
       }
     })
     download.prepend(createElement(Download))
-    button(
-      'Copy voucher',
-      async (e) => {
-        try {
-          await navigator.clipboard.writeText(code)
-          e.target.textContent = 'Copied'
-        } catch {
-          e.target.textContent = 'Select the code to copy'
-        }
-      },
-      true,
-    )
     button('I saved my code · Finish', active ? finish : () => dialog.close(), true)
   }
   async function check(data, manual = false) {
