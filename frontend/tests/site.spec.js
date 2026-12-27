@@ -116,6 +116,67 @@ test('mobile EcoCash recovers a lost payment response without a second charge', 
   expect(payments).toHaveLength(1)
 })
 
+test('a displayed voucher stays available without blocking the next package or a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  const payments = []
+  let reads = 0
+  const first = { id: 'first', state: 'PAID', voucherStatus: 'ISSUED', amountCents: 25, smsStatus: 'SUBMITTED' }
+  const pending = { id: 'second', state: 'AWAITING_VERIFICATION', amountCents: 50 }
+  await page.route('**/api/v1/packages', route => route.fulfill({ json: {
+    checkoutEnabled: true, smsEnabled: true,
+    packages: [
+      { id: '30-minutes', name: '30 minutes', priceCents: 25, ecocashUsdEligible: true },
+      { id: '1-day', name: '1 day', priceCents: 50, ecocashUsdEligible: true },
+    ],
+  } }))
+  await page.route('**/api/v1/orders**', route => {
+    const req = route.request()
+    if (req.method() === 'POST') payments.push(req)
+    else reads++
+    const data = req.url().endsWith('/voucher') ? { code: 'SAMPLE1', duration: '30 min' }
+      : payments.length === 1 ? first : pending
+    return route.fulfill({ json: { success: true, data } })
+  })
+  const plan = page.locator('#plan')
+  const close = page.getByRole('button', { name: 'Close plan' })
+  const choose = async name => {
+    await page.getByRole('button', { name }).click()
+    await page.locator('#wallet').fill('0781234567')
+    await page.getByText('Review payment').click()
+  }
+  await page.goto('/#plans')
+  await choose(/30 minutes/)
+  await page.getByText('Pay USD $0.25').click()
+  await expect(plan.locator('output')).toHaveText('SAMPLE1')
+  const finish = plan.locator('.voucher-finish')
+  await expect(finish).toHaveCSS('animation-name', 'none')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(finish).toHaveCSS('animation-name', 'finish-pulse')
+  await expect(finish).toHaveCSS('animation-iteration-count', '3')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('SAMPLE1')
+  await page.reload()
+  await expect(page.locator('.resume-order')).toBeVisible()
+  await expect(plan).toBeHidden()
+  expect(reads).toBe(1)
+  await choose(/1 day/)
+  await page.getByText('View previous voucher').click()
+  await expect(plan.locator('output')).toHaveText('SAMPLE1')
+  await close.click()
+  await choose(/1 day/)
+  expect(payments).toHaveLength(1)
+  await page.getByText('Pay USD $0.50').click()
+  await expect(page.locator('#plan-heading')).toHaveText('Check your phone')
+  expect(payments[1].postDataJSON().packageId).toBe('1-day')
+  expect(payments[1].headers().authorization).not.toBe(payments[0].headers().authorization)
+  await close.click()
+  await page.getByRole('button', { name: /30 minutes/ }).click()
+  await expect(page.locator('#plan-heading')).toHaveText('Check your phone')
+  await page.reload()
+  await expect(page.locator('#plan-heading')).toHaveText('Check your phone')
+  expect(payments).toHaveLength(2)
+})
+
 test('EcoCash waits visibly, checks automatically, handles delays and shows a terminal outcome', async ({ page }) => {
   await page.setViewportSize({width: 375,height: 765})
   const now = Date.now()

@@ -53,6 +53,7 @@ export function setupCheckout(dialog, viewFragment = '') {
   open.textContent = 'View my order'
   recover.before(open)
   let token = '',
+    voucherShown = false,
     timer,
     clock,
     lastOrder,
@@ -64,12 +65,28 @@ export function setupCheckout(dialog, viewFragment = '') {
     const saved = JSON.parse(sessionStorage.getItem(storageKey))
     if (saved?.expires > Date.now() && /^[a-f0-9]{64}$/.test(saved.token)) {
       token = saved.token
+      voucherShown = saved.voucherShown === true
       started = saved.expires - 86400000
     } else sessionStorage.removeItem(storageKey)
   } catch {
     /* Storage is checked before submitting. */
   }
   open.hidden = !token
+
+  // Keep a displayed receipt available on demand. Only unresolved orders block checkout.
+  const needsResume = () => token && !voucherShown
+  function markVoucherShown() {
+    if (voucherShown) return
+    voucherShown = true
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey))
+      if (saved?.token === token) {
+        sessionStorage.setItem(storageKey, JSON.stringify({ ...saved, voucherShown: true }))
+      }
+    } catch {
+      // A storage failure must never hide an issued voucher.
+    }
+  }
 
   let stopConfirmation
   function clearConfirmation() {
@@ -100,10 +117,15 @@ export function setupCheckout(dialog, viewFragment = '') {
   }
   function forget() {
     token = ''
+    voucherShown = false
     lastOrder = undefined
     offlineCount = 0
     open.hidden = true
-    sessionStorage.removeItem(storageKey)
+    try {
+      sessionStorage.removeItem(storageKey)
+    } catch {
+      // The customer can still close this receipt if tab storage is unavailable.
+    }
   }
   function finish() {
     forget()
@@ -428,7 +450,10 @@ export function setupCheckout(dialog, viewFragment = '') {
       }
     })
     download.prepend(createElement(Download))
-    button('I saved my code · Finish', active ? finish : () => dialog.close(), true)
+    download.classList.add('voucher-download')
+    const done = button('I saved my code · Finish', active ? finish : () => dialog.close())
+    done.classList.add('voucher-finish')
+    done.prepend(createElement(Check))
   }
   async function check(data, manual = false) {
     if (checking || !token || !dialog.open) return
@@ -453,10 +478,12 @@ export function setupCheckout(dialog, viewFragment = '') {
       if (state === 'PAID' && voucherStatus === 'ISSUED') {
         const { code, duration } = await request('/' + id + '/voucher')
         if (!active()) return
+        if (typeof code !== 'string' || !code.trim()) throw Error('Voucher unavailable')
         displayVoucher(
           { code, duration, id, amountCents: order.amountCents, smsStatus },
           active,
         )
+        markVoucherShown()
       } else if (state === 'FAILED') {
         screen(
           'Payment unsuccessful',
@@ -774,10 +801,10 @@ export function setupCheckout(dialog, viewFragment = '') {
   else if (location.hash === '#recover') {
     history.replaceState(null, '', '/#plans')
     recovery()
-  } else if (token) resume()
+  } else if (needsResume()) resume()
 
   return function choose(plan, value = '') {
-    if (token) return resume()
+    if (needsResume()) return resume()
     const price = amount(plan.cents)
     screen(
       plan.time + ' · ' + price,
@@ -805,8 +832,16 @@ export function setupCheckout(dialog, viewFragment = '') {
           customerPhone +
           '. We save this number with your voucher in Ruijie Cloud for support and recovery. Check fees and enter your PIN only on your phone.',
       )
+      if (voucherShown) {
+        const reminder = document.createElement('p')
+        reminder.className = 'payment-tip'
+        reminder.textContent =
+          'Save your previous voucher before paying. View my order will switch to this purchase.'
+        content.append(reminder)
+        button('View previous voucher', resume, true)
+      }
       button('Pay ' + price, () => {
-        if (token) return
+        if (needsResume()) return
         try {
           const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
             n.toString(16).padStart(2, '0'),
@@ -817,6 +852,9 @@ export function setupCheckout(dialog, viewFragment = '') {
             JSON.stringify({ token: key, expires: started + 86400000 }),
           )
           token = key
+          voucherShown = false
+          lastOrder = undefined
+          offlineCount = 0
           open.hidden = false
         } catch {
           screen(

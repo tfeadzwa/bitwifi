@@ -35,10 +35,27 @@
   .copy-voucher { min-width: 84px; font-size: .8125rem; padding-inline: 5px }
 }
 .checkout .btn { width: 100%; margin-top: 1rem; text-decoration: none }
+.checkout .voucher-download {
+  color: var(--blue); background: #ebf7ff; border: 1px solid #bedbfa;
+  min-height: 48px; gap: .6rem; padding-inline: .5rem;
+}
+.checkout .voucher-finish {
+  background: var(--blue); color: white; font-weight: 750;
+  min-height: 52px; gap: .5rem; padding-inline: .5rem; margin-top: .8rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .voucher-finish { animation: finish-pulse 1.55s ease-out .45s 3 }
+  @keyframes finish-pulse {
+    from { box-shadow: 0 0 0 0 #0057cc55 }
+    85%, to { box-shadow: 0 0 0 8px #0057cc00 }
+  }
+}
 /* When a dialog changes steps, a new button can appear under the pointer. */
 @media (hover: hover) {
   .checkout .btn:hover:not(:active) { transform: none }
   .checkout .alternative:hover { background: #eef5fc }
+  .checkout .voucher-download:hover { background: #dcefff }
+  .checkout .voucher-finish:hover { background: #0049ac }
 }
 .checkout .alternative { margin-top: .35rem; color: var(--blue); min-height: 44px; padding-inline: .35rem }
 .checkout small:not([hidden]), .checkout a:not(.btn) { display: block; text-align: center; margin-top: .8rem; overflow-wrap: anywhere }
