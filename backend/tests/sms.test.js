@@ -8,7 +8,7 @@ import { voucherSms } from '../edge/voucher.js';
 const paid_at = Date.parse('2026-12-27T16:51:00Z');
 const key = 'a-Z_12' + 'x'.repeat(16);
 
-test('purchase and recovery group voucher details and keep the download label on one line', () => {
+test('purchase and recovery put the download URL on the same line as the expiry notice', () => {
   const order = { minutes: 30, amount_cents: 25, paid_at };
   const details = `
 
@@ -17,8 +17,7 @@ Package: 30 Minutes
 Amount Paid: $0.25
 Purchased: 27 Dec 2026, 18:51
 
-Download voucher (Link expires in 10 minutes)
-https://bitwifi.co.zw/#v=${key}
+Download voucher (Link expires in 10 minutes) https://bitwifi.co.zw/#v=${key}
 
 Thank you for choosing BIT-WiFi!`;
   const purchase = voucherSms(order, '0abC12', 'PURCHASE', key);
@@ -40,7 +39,7 @@ test('long vouchers preserve the full code, price and link within the sender lim
       const text = voucherSms({ paid_at, minutes, amount_cents: 1000000 }, code, kind, key);
       assert.match(text, /^[a-zA-Z0-9 .,:_()/#=$!\n-]{1,340}$/);
       assert.ok(text.split('\n').includes('Voucher: ' + code));
-      assert.ok(text.split('\n').includes('https://bitwifi.co.zw/#v=' + key));
+      assert.ok(text.includes(' https://bitwifi.co.zw/#v=' + key + '\n'));
       assert.ok(text.includes('Amount Paid: $10000.00'));
     }
   }
