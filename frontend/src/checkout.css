@@ -45,6 +45,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .voucher-finish { animation: finish-pulse 1.55s ease-out .45s 3 }
+  .voucher-finish:focus-visible { animation: none }
   @keyframes finish-pulse {
     from { box-shadow: 0 0 0 0 #0057cc55 }
     85%, to { box-shadow: 0 0 0 8px #0057cc00 }
