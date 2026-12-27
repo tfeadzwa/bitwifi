@@ -432,7 +432,7 @@ export function setupCheckout(dialog, viewFragment = '') {
     screen(
       'Your Wi-Fi voucher',
       (duration ? duration + ' · ' + amount(amountCents) + ' paid. ' : '') +
-        'Join BIT-WiFi and enter this code on the sign-in page. Keep it private. Ignore further payment prompts for this order.',
+        'Join BIT-WiFi and enter this code on the sign-in page. Keep it private.',
       CircleCheck,
       'complete',
     )

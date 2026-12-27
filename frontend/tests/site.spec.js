@@ -104,6 +104,8 @@ test('mobile EcoCash recovers a lost payment response without a second charge', 
   await page.getByRole('button', { name: 'View my order' }).click()
   await expect(page.locator('.checkout output')).toHaveText('SAMPLE1')
   await expect(page.locator('.checkout')).toContainText('unconfirmed')
+  await expect(page.locator('#terms')).toContainText('Join BIT-WiFi and enter this code on the sign-in page. Keep it private.')
+  await expect(page.locator('#terms')).not.toContainText('Ignore further payment prompts')
   await page.context().setOffline(true)
   const saved = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download voucher' }).click()
