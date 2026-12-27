@@ -25,7 +25,6 @@ export function voucherSms(order, code, kind, key) {
       : 'Your BIT-WiFi voucher was successfully recovered!',
     '',
     'Voucher: ' + code,
-    '',
     'Package: ' + smsPackage(order.minutes),
     'Amount Paid: $' + (order.amount_cents / 100).toFixed(2),
     'Purchased: ' + harareTime.format(order.paid_at),
@@ -34,8 +33,7 @@ export function voucherSms(order, code, kind, key) {
     if (!/^[A-Za-z0-9_-]{22}$/.test(key)) throw Error('Invalid voucher key');
     lines.push(
       '',
-      'View or download your voucher',
-      '(Link expires in 10 minutes)',
+      'Download voucher (Link expires in 10 minutes)',
       'https://bitwifi.co.zw/#v=' + key,
     );
   }

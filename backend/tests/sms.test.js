@@ -8,18 +8,16 @@ import { voucherSms } from '../edge/voucher.js';
 const paid_at = Date.parse('2026-12-27T16:51:00Z');
 const key = 'a-Z_12' + 'x'.repeat(16);
 
-test('purchase and recovery show the original payment details and a separate voucher line', () => {
+test('purchase and recovery group voucher details and keep the download label on one line', () => {
   const order = { minutes: 30, amount_cents: 25, paid_at };
   const details = `
 
 Voucher: 0abC12
-
 Package: 30 Minutes
 Amount Paid: $0.25
 Purchased: 27 Dec 2026, 18:51
 
-View or download your voucher
-(Link expires in 10 minutes)
+Download voucher (Link expires in 10 minutes)
 https://bitwifi.co.zw/#v=${key}
 
 Thank you for choosing BIT-WiFi!`;
@@ -52,8 +50,8 @@ test('code and plan remain available when optional voucher link storage fails', 
   const order = { minutes: 10080, amount_cents: 300, paid_at: Date.parse('2026-12-31T22:05:00Z') };
   for (const kind of ['PURCHASE', 'RECOVERY']) {
     const text = voucherSms(order, '000123', kind, null);
-    assert.ok(text.includes('\n\nVoucher: 000123\n\nPackage: 1 Week\nAmount Paid: $3.00'));
-    assert.doesNotMatch(text, /https|expires|download/);
+    assert.ok(text.includes('\n\nVoucher: 000123\nPackage: 1 Week\nAmount Paid: $3.00'));
+    assert.doesNotMatch(text, /https|expires|download/i);
     assert.ok(text.endsWith('Purchased: 1 Jan 2027, 00:05\n\nThank you for choosing BIT-WiFi!'));
   }
 });
