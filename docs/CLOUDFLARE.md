@@ -40,6 +40,8 @@ Store `INBOXIQ_USERNAME`, `INBOXIQ_PASSWORD` and `INBOXIQ_API_KEY` as Worker sec
 
 The Worker submits the purchase SMS to the [InboxIQ single SMS endpoint](https://docs.inboxiq.co.zw/sms/send) immediately after issuance. Recovery starts an immediate background submission. The scheduled job picks up any remaining queued work. Both messages put the full voucher code on its own line and show the package duration, original amount paid and payment date and time in Zimbabwe. Each includes a private, single-use link to view or download the voucher within ten minutes. If the link cannot be saved, the Worker still sends the code and purchase details.
 
+To stay under 160 characters, unusually long vouchers use shorter labels and fewer blank lines. If needed, the Worker also omits the purchase timestamp and voucher label from the SMS. It preserves the full code, plan, amount and download URL.
+
 Submission confirms provider acceptance. Check final delivery in InboxIQ SMS History using the purchase or latest recovery reference in admin payment details. An ambiguous submission enters review with a diagnostic such as HTTP_503 or TIMEOUT. Never resend blindly. The customer can copy the code or download a private text receipt from the purchasing tab even if SMS fails. Once the voucher is displayed, saving the receipt needs no further network request. The file omits the phone number and order access token.
 
 ## Operator dashboard

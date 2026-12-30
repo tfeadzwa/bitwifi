@@ -8,24 +8,21 @@ import { voucherSms } from '../edge/voucher.js';
 const paid_at = Date.parse('2026-12-27T16:51:00Z');
 const key = 'a-Z_12' + 'x'.repeat(16);
 
-test('30-minute voucher with a six-character code uses 248 purchase and 252 recovery characters', () => {
+test('30-minute voucher uses 155 payment and 154 recovery characters with the full URL', () => {
   const order = { minutes: 30, amount_cents: 25, paid_at };
   const details = `
 
 Voucher: 0abC12
-Package: 30 Minutes
-Amount Paid: $0.25
-Purchased: 27 Dec 2026, 18:51
+30 min - $0.25
+27 Dec 2026, 18:51
 
-Download voucher (10-minute link) https://bitwifi.co.zw/#v=${key}
-
-Thank you for choosing BIT-WiFi!`;
+Download voucher (10 min): https://bitwifi.co.zw/#v=${key}`;
   const purchase = voucherSms(order, '0abC12', 'PURCHASE', key);
   const recovery = voucherSms(order, '0abC12', 'RECOVERY', key);
-  assert.equal(purchase, 'Your BIT-WiFi voucher payment was successful!' + details);
-  assert.equal(recovery, 'Your BIT-WiFi voucher was successfully recovered!' + details);
-  assert.equal(purchase.length, 248);
-  assert.equal(recovery.length, 252);
+  assert.equal(purchase, 'BIT-WiFi: Payment successful' + details);
+  assert.equal(recovery, 'BIT-WiFi: Voucher recovered' + details);
+  assert.equal(purchase.length, 155);
+  assert.equal(recovery.length, 154);
   assert.throws(() => voucherSms(order, '0abC12', 'RECOVERY', 'bad'), /Invalid voucher key/);
   assert.throws(
     () => voucherSms({ ...order, paid_at: null }, '0abC12', 'PURCHASE', key),
@@ -33,15 +30,45 @@ Thank you for choosing BIT-WiFi!`;
   );
 });
 
+test('all public plans retain purchase details within one SMS, including September dates', () => {
+  const plans = [
+    [30, 25],
+    [60, 35],
+    [1440, 50],
+    [2880, 100],
+    [10080, 300],
+    [20160, 500],
+    [30240, 700],
+    [43200, 1000],
+  ];
+  for (const [minutes, amount_cents] of plans) {
+    for (const kind of ['PURCHASE', 'RECOVERY']) {
+      for (let month = 0; month < 12; month++) {
+        const order = { minutes, amount_cents, paid_at: Date.UTC(2026, month, 29, 18, 12) };
+        const text = voucherSms(order, 'TEST01', kind, key);
+        assert.ok(text.length < 160);
+        assert.ok(text.includes(' - $' + (amount_cents / 100).toFixed(2)));
+        assert.ok(
+          text.includes(
+            '2026, 20:12\n\nDownload voucher (10 min): https://bitwifi.co.zw/#v=' + key,
+          ),
+        );
+      }
+    }
+  }
+});
+
 test('long vouchers preserve the full code, price and link within the sender limit', () => {
   for (const kind of ['PURCHASE', 'RECOVERY']) {
     for (const minutes of [30, 60, 1440, 30240, 999960, 999999, 1000000]) {
-      const code = 'X'.repeat(48);
-      const text = voucherSms({ paid_at, minutes, amount_cents: 1000000 }, code, kind, key);
-      assert.match(text, /^[a-zA-Z0-9 .,:_()/#=$!\n-]{1,340}$/);
-      assert.ok(text.split('\n').includes('Voucher: ' + code));
-      assert.ok(text.includes(' https://bitwifi.co.zw/#v=' + key + '\n'));
-      assert.ok(text.includes('Amount Paid: $10000.00'));
+      for (const size of [12, 48]) {
+        const code = 'X'.repeat(size);
+        const text = voucherSms({ paid_at, minutes, amount_cents: 1000000 }, code, kind, key);
+        assert.match(text, /^[a-zA-Z0-9 .,:_()/#=$!\n-]{1,159}$/);
+        assert.ok(text.includes(code + '\n'));
+        assert.ok(text.endsWith(' https://bitwifi.co.zw/#v=' + key));
+        assert.ok(text.includes(' - $10000.00'));
+      }
     }
   }
 });
@@ -50,9 +77,9 @@ test('code and plan remain available when optional voucher link storage fails', 
   const order = { minutes: 10080, amount_cents: 300, paid_at: Date.parse('2026-12-31T22:05:00Z') };
   for (const kind of ['PURCHASE', 'RECOVERY']) {
     const text = voucherSms(order, '000123', kind, null);
-    assert.ok(text.includes('\n\nVoucher: 000123\nPackage: 1 Week\nAmount Paid: $3.00'));
-    assert.doesNotMatch(text, /https|10-minute link|download/i);
-    assert.ok(text.endsWith('Purchased: 1 Jan 2027, 00:05\n\nThank you for choosing BIT-WiFi!'));
+    assert.ok(text.includes('\n\nVoucher: 000123\n1 week - $3.00'));
+    assert.doesNotMatch(text, /https|10 min|download/i);
+    assert.ok(text.endsWith('1 Jan 2027, 00:05'));
   }
 });
 
@@ -78,7 +105,7 @@ test('InboxIQ contract uses international destination and records queued receipt
       return Response.json({ deliveryStatus: 'QUEUED_FOR_SENDING', smsReference: 'sample' });
     },
   });
-  for (const bad of ['Test\r\nInvalid', 'Test\tInvalid', 'a'.repeat(341), '', '🔥'])
+  for (const bad of ['Test\r\nInvalid', 'Test\tInvalid', 'a'.repeat(160), '^'.repeat(90), '', '🔥'])
     await assert.rejects(sms.sendSMS('0770000000', bad), /plain text/);
   assert.deepEqual(await sms.sendSMS('0770000000', 'Test\n\nVoucher: 000123'), {
     reference: 'sample',
