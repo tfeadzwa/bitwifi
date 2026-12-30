@@ -14,25 +14,26 @@ export function voucherSms(order, code, kind, key) {
   if (!Number.isFinite(order.paid_at)) throw Error('Missing payment time');
   if (key && !/^[A-Za-z0-9_-]{22}$/.test(key)) throw Error('Invalid voucher key');
   const purchase = kind === 'PURCHASE';
-  const title = purchase ? 'BIT-WiFi: Payment successful!' : 'BIT-WiFi: Voucher recovered!';
+  const title = purchase ? 'Payment successful!' : 'Voucher recovered!';
   const voucher = 'Voucher: ' + code;
   const weeks = order.minutes / 10080;
   const plan = Number.isInteger(weeks)
     ? weeks + (weeks === 1 ? ' week' : ' weeks')
     : duration(order.minutes);
   const price = plan + ' - $' + (order.amount_cents / 100).toFixed(2);
-  const date = harareTime.format(order.paid_at);
+  // Keep every month to three letters so the monthly plan fits in September.
+  const date = harareTime.format(order.paid_at).replace(' Sept ', ' Sep ');
   const details = [title, '', voucher, price, date];
   if (!key) return details.join('\n');
   const url = 'https://bitwifi.co.zw/#v=' + key;
-  const message = [...details, '', 'Download voucher (10 min): ' + url].join('\n');
+  const message = [...details, '', 'Download voucher (link valid 10 min):', url].join('\n');
   if (message.length < 160) return message;
 
   // Keep the full Ruijie code and private URL even for unusually long codes.
-  const link = 'Link (10 min): ' + url;
-  const compact = [title, voucher, price, date, link].join('\n');
+  const link = 'Link (10 min):';
+  const compact = [title, voucher, price, date, link, url].join('\n');
   if (compact.length < 160) return compact;
-  return [purchase ? 'BIT-WiFi: Paid!' : 'BIT-WiFi: Recovered!', code, price, link].join('\n');
+  return [title, code, price, link, url].join('\n');
 }
 
 export function voucherTicket(order, code) {
