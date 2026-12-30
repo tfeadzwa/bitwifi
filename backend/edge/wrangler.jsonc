@@ -19,7 +19,13 @@
     {"name":"ORDER_LIMIT","namespace_id":"54303","simple":{"limit":15,"period":60}}
   ],
   "triggers": {"crons":["* * * * *"]},
-  "durable_objects":{"bindings":[{"name":"CHECKOUT","class_name":"PilotCheckout"}]},
-  "migrations":[{"tag":"v1","new_sqlite_classes":["PilotCheckout"]}],
+  "durable_objects":{"bindings":[
+    {"name":"CHECKOUT","class_name":"PilotCheckout"},
+    {"name":"SMS_RETRY","class_name":"SmsRetry"}
+  ]},
+  "migrations":[
+    {"tag":"v1","new_sqlite_classes":["PilotCheckout"]},
+    {"tag":"v2","new_sqlite_classes":["SmsRetry"]}
+  ],
   "d1_databases":[{"binding":"DB","database_name":"bitwifi-billing","database_id":"3349ca7b-3b84-432e-9bd8-03ac58422977","migrations_dir":"migrations"}]
 }

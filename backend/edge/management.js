@@ -109,12 +109,12 @@ export async function management(req, e, path, url, actor) {
     if (kind === 'order') {
       order.sms = await first(
         e,
-        "SELECT state,reference,provider_status FROM notifications WHERE order_id=? AND kind='PURCHASE'",
+        "SELECT state,reference,provider_status,attempts,retry_at,attempt_log FROM notifications WHERE order_id=? AND kind='PURCHASE'",
         id,
       );
       order.recovery = await first(
         e,
-        "SELECT state,reference,provider_status,recovery_source FROM notifications WHERE order_id=? AND kind='RECOVERY' ORDER BY created_at DESC LIMIT 1",
+        "SELECT state,reference,provider_status,recovery_source,attempts,retry_at,attempt_log FROM notifications WHERE order_id=? AND kind='RECOVERY' ORDER BY created_at DESC LIMIT 1",
         id,
       );
     }

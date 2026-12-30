@@ -42,6 +42,12 @@ The Worker submits the purchase SMS to the [InboxIQ single SMS endpoint](https:/
 
 To stay under 160 characters, unusually long vouchers use shorter labels and fewer blank lines. If needed, the Worker also omits the purchase timestamp and voucher label from the SMS. It preserves the full code, plan, amount and download URL.
 
+Migration 0011 adds SMS attempts, retry deadlines and a per-notification diagnostic history. The Worker retries only when a DNS lookup or refused connection prevented submission, including a [Cloudflare 530](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-530/) with an explicit 1016 origin DNS error. An unclassified 530 stays in review. Each failed attempt schedules the next one after 15 seconds, then 60 seconds. A third failure goes to review. The migration leaves older reviews untouched.
+
+The SmsRetry Durable Object schedules an alarm for each deadline. The minute job also checks for overdue retries. Both must claim the same notification and attempt number in D1. A retry uses the same paid order and voucher, revokes the unsent link and creates a fresh ten-minute link. A recovery request for that wallet waits while submission is pending. Automatic retries do not use another recovery allowance.
+
+The admin order API includes attempts, retry_at and attempt_log for purchase and latest recovery. The log records timing, outcome, safe error codes, the Cloudflare Ray ID when available and the next deadline. Timestamps are Unix milliseconds. A CRON scheduler entry means the minute job will pick up the retry if the alarm was unavailable. STALE_SENDING means the Worker did not record a result within two minutes. Check InboxIQ history before considering any manual resend.
+
 Submission confirms provider acceptance. Check final delivery in InboxIQ SMS History using the purchase or latest recovery reference in admin payment details. An ambiguous submission enters review with a diagnostic such as HTTP_503 or TIMEOUT. Never resend blindly. The customer can copy the code or download a private text receipt from the purchasing tab even if SMS fails. Once the voucher is displayed, saving the receipt needs no further network request. The file omits the phone number and order access token.
 
 ## Operator dashboard

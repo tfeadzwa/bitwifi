@@ -76,7 +76,10 @@ const mf = new Miniflare(
           ]),
         ),
         d1Databases: ['DB'],
-        durableObjects: { CHECKOUT: { className: 'PilotCheckout', useSQLite: true } },
+        durableObjects: {
+          CHECKOUT: { className: 'PilotCheckout', useSQLite: true },
+          SMS_RETRY: { className: 'SmsRetry', useSQLite: true },
+        },
         outboundService: async (req) => {
           const url = new URL(req.url),
             path = url.pathname;
@@ -88,6 +91,11 @@ const mf = new Miniflare(
               key: req.headers.get('key'),
               auth: req.headers.get('authorization'),
             });
+            if (scenario === 'sms-dns')
+              return new Response('error code: 1016', {
+                status: 530,
+                headers: { 'cf-ray': '0123456789abcdef-JNB' },
+              });
             if (scenario === 'sms-error') return new Response('unknown', { status: 503 });
             return Response.json({
               smsReference: 'sample-ref',
@@ -238,6 +246,7 @@ try {
     '0008_recovery_quota_resets',
     '0009_recovery_requests',
     '0010_account_passwords',
+    '0011_sms_retries',
   ]
     .map((n) => readFileSync('edge/migrations/' + n + '.sql', 'utf8'))
     .join('\n');
@@ -802,6 +811,115 @@ try {
     'packages',
   ])
     await call('admin/' + path, admin);
+  // Real alarm, local D1 and stubbed providers. No browser polling to cause the retry.
+  const worker = await mf.getWorker('billing');
+  const tick = () => worker.scheduled({ scheduledTime: 60000, cron: '* * * * *' });
+  await db.prepare('UPDATE orders SET due=NULL WHERE due IS NOT NULL').run();
+  const smsPhone = '0781111122';
+  const smsAuth = secret();
+  const baseline = messages.length;
+  scenario = 'sms-dns';
+  const dnsOrder = await call(
+    'orders',
+    smsAuth,
+    { ...order, customerPhone: smsPhone },
+    201,
+    randomUUID(),
+  );
+  await settled(dnsOrder.id, smsAuth);
+  const smsRow = async (kind, state, limit = 50) => {
+    for (let i = 0; i < limit; i++) {
+      const row = await db
+        .prepare('SELECT * FROM notifications WHERE order_id=? AND kind=?')
+        .bind(dnsOrder.id, kind)
+        .first();
+      if (row?.state === state) return row;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw Error('Missing ' + kind + ' state ' + state);
+  };
+  const queued = await smsRow('PURCHASE', 'RETRY');
+  const counts = [charges, issued];
+  const firstLog = JSON.parse(queued.attempt_log)[0];
+  assert.equal(firstLog.cloudflareCode, 1016);
+  assert.equal(firstLog.ray, '0123456789abcdef-JNB');
+  assert.ok(queued.retry_at >= queued.started_at + 15000);
+  assert.equal((await call('orders/current', smsAuth)).smsStatus, 'QUEUED');
+  await checkBlocked(smsPhone, 'PENDING', '192.0.2.207');
+  await view(viewKey(messages.at(-1)), 410);
+  await tick();
+  assert.equal(messages.length, baseline + 1);
+  scenario = 'success';
+  const accepted = await smsRow('PURCHASE', 'SUBMITTED', 230);
+  assert.equal(accepted.attempts, 2);
+  assert.equal(accepted.reference, 'sample-ref');
+  assert.equal(accepted.retry_at, null);
+  assert.deepEqual(
+    JSON.parse(accepted.attempt_log).map((x) => x.status),
+    ['HTTP_530', 'QUEUED_FOR_SENDING'],
+  );
+  assert.equal((await view(viewKey(messages.at(-1)))).id, dnsOrder.id);
+  assert.equal(messages.length, baseline + 2);
+
+  // Competing cron invocations take over due retries, then stop after three attempts.
+  scenario = 'sms-dns';
+  const retryJob = await anotherCopy(smsPhone, '192.0.2.207');
+  assert.equal(retryJob.state, 'RETRY');
+  for (let attempt = 2; attempt <= 3; attempt++) {
+    await db.prepare('UPDATE notifications SET retry_at=1 WHERE id=?').bind(retryJob.id).run();
+    await Promise.all([tick(), tick()]);
+    const row = await smsRow('RECOVERY', attempt === 3 ? 'REVIEW' : 'RETRY');
+    assert.equal(row.attempts, attempt);
+    assert.equal(row.provider_status, 'HTTP_530');
+    if (attempt === 2) assert.ok(row.retry_at >= row.started_at + 60000);
+    else assert.equal(row.retry_at, null);
+    assert.equal(JSON.parse(row.attempt_log).length, attempt);
+    for (const value of [
+      smsPhone,
+      '263781111122',
+      'SAMPLE1',
+      viewKey(messages.at(-1)),
+      env.INBOXIQ_API_KEY,
+    ])
+      assert.ok(!row.attempt_log.includes(value));
+  }
+  await tick();
+  assert.equal(messages.length, baseline + 5);
+  assert.deepEqual([charges, issued], counts);
+  assert.equal(
+    (
+      await db
+        .prepare('SELECT count(*) n FROM notifications WHERE order_id=?')
+        .bind(dnsOrder.id)
+        .first()
+    ).n,
+    2,
+  );
+  scenario = 'success';
+  // A Worker may have stopped after InboxIQ accepted a request. Keep it in review.
+  const abandoned = await db
+    .prepare(
+      "INSERT INTO notifications(order_id,kind,state,started_at,attempts,created_at) VALUES(?,'RECOVERY','SENDING',1,1,1) RETURNING id",
+    )
+    .bind(dnsOrder.id)
+    .first();
+  await tick();
+  await tick();
+  const stale = await db
+    .prepare('SELECT * FROM notifications WHERE id=?')
+    .bind(abandoned.id)
+    .first();
+  assert.equal(stale.state, 'REVIEW');
+  assert.equal(stale.provider_status, 'STALE_SENDING');
+  assert.equal(JSON.parse(stale.attempt_log).length, 1);
+  const ambiguous = await db
+    .prepare("SELECT * FROM notifications WHERE order_id=? AND kind='PURCHASE'")
+    .bind(last.id)
+    .first();
+  assert.equal(ambiguous.state, 'REVIEW');
+  assert.equal(ambiguous.attempts, 1);
+  assert.equal(ambiguous.retry_at, null);
+  assert.equal(messages.length, baseline + 5);
   const secondSession = await login('admin');
   const change = 'admin/auth/password';
   const update = { currentPassword: env.ADMIN_PASS, newPassword: secret() };

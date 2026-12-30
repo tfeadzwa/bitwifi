@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { destination, InboxIQ, mockSms } from '../src/services/sms.js';
+import { destination, InboxIQ, mockSms, SmsSubmissionError } from '../src/services/sms.js';
 import { loadConfig } from '../src/config/env.js';
 import { createApp } from '../src/app.js';
 import { voucherSms } from '../edge/voucher.js';
@@ -139,4 +139,68 @@ test('unready and denied origins fail without leaking errors or credentials', as
   const denied = await fetch(url + '/health', { headers: { origin: 'https://invalid.example' } });
   assert.equal(denied.status, 403);
   assert.equal(denied.headers.get('access-control-allow-origin'), null);
+});
+
+test('InboxIQ retries require evidence that the request never reached the provider', async () => {
+  const cases = [
+    [() => new Response('error code: 1016', { status: 530 }), 'HTTP_530', true],
+    [
+      () => new Response('<title>Origin DNS error | Cloudflare</title>Error 1016', { status: 530 }),
+      'HTTP_530',
+      true,
+    ],
+    [() => new Response('private', { status: 530 }), 'HTTP_530', false],
+    [
+      () =>
+        Response.json(
+          { smsReference: 'private', deliveryStatus: 'QUEUED_FOR_SENDING' },
+          { status: 530 },
+        ),
+      'HTTP_530',
+      false,
+    ],
+    ...[401, 429, 500, 502, 503, 504].map((status) => [
+      () => new Response('private', { status, headers: { 'cf-ray': 'private' } }),
+      'HTTP_' + status,
+      false,
+    ]),
+    [() => new Response('invalid JSON'), 'NO_RECEIPT', false],
+    [() => Response.json({ smsReference: 'private' }), 'NO_RECEIPT', false],
+    [
+      () => {
+        throw Object.assign(Error('private'), { name: 'TimeoutError' });
+      },
+      'TIMEOUT',
+      false,
+    ],
+    [
+      () => {
+        throw Object.assign(Error('private'), { notSubmitted: true });
+      },
+      'NETWORK_UNKNOWN',
+      false,
+    ],
+    ...['ENOTFOUND', 'ECONNREFUSED', 'EAI_AGAIN', 'ECONNRESET'].map((code) => [
+      () => {
+        throw Error('private', { cause: { code } });
+      },
+      code === 'ECONNRESET' ? 'NETWORK_UNKNOWN' : code,
+      code !== 'ECONNRESET',
+    ]),
+  ];
+  for (const [fetcher, status, canRetry] of cases) {
+    const sender = new InboxIQ({
+      username: 'user',
+      password: 'private',
+      apiKey: 'private',
+      fetcher,
+    });
+    await assert.rejects(sender.sendSMS('0770000000', 'Test'), (e) => {
+      assert.ok(e instanceof SmsSubmissionError);
+      assert.equal(e.status, status);
+      assert.equal(e.notSubmitted, canRetry);
+      assert.doesNotMatch(JSON.stringify(e), /private|770000000/);
+      return true;
+    });
+  }
 });

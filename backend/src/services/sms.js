@@ -8,6 +8,36 @@ export function destination(phone) {
   return '263' + normalized.slice(1);
 }
 
+// Only keep allowlisted diagnostics. Provider bodies can contain phone numbers and vouchers.
+export class SmsSubmissionError extends Error {
+  constructor(status, notSubmitted = false, diagnostic = {}) {
+    super('SMS submission not confirmed');
+    this.status = status;
+    this.notSubmitted = notSubmitted;
+    this.diagnostic = diagnostic;
+  }
+}
+
+async function httpFailure(response) {
+  const diagnostic = { httpStatus: response.status };
+  const ray = response.headers.get('cf-ray');
+  if (/^[0-9a-f]{16,32}(-[A-Z]{3})?$/i.test(ray)) diagnostic.ray = ray;
+  let dnsFailure = false;
+  if (response.status === 530) {
+    const body = await response.text().catch(() => '');
+    // Cloudflare origin DNS errors occur before InboxIQ receives the POST.
+    // A generic 5xx or an application response is not proof of non-submission.
+    const plain = /^\s*error code:\s*1016\s*$/i.test(body);
+    const page =
+      /cloudflare/i.test(body) && /\b1016\b/.test(body) && /origin dns error/i.test(body);
+    dnsFailure = (plain || page) && !/smsReference|deliveryStatus/i.test(body);
+    if (dnsFailure) diagnostic.cloudflareCode = 1016;
+  }
+  const error = new SmsSubmissionError('HTTP_' + response.status, dnsFailure, diagnostic);
+  error.httpStatus = response.status;
+  return error;
+}
+
 // Transport is injected deliberately. No live sender is wired into the local server.
 export class InboxIQ {
   constructor({ username, password, apiKey, fetcher }) {
@@ -24,21 +54,27 @@ export class InboxIQ {
     // Limit to single-unit GSM characters so one voucher costs at most one SMS credit.
     if (typeof messageText !== 'string' || !/^[a-zA-Z0-9 .,:_()/#=$!\n-]{1,159}$/.test(messageText))
       throw Error('Use a plain text SMS of fewer than 160 characters.');
-    const response = await this.fetcher('https://api.inboxiq.co.zw/api/v1/send-sms', {
-      method: 'POST',
-      headers: this.headers,
-      body: JSON.stringify({ destination: destination(phone), messageText }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!response.ok) {
-      // Never log the provider response, which may include the message or destination.
-      const error = Error('SMS submission not confirmed');
-      error.httpStatus = response.status;
-      throw error;
+    const body = JSON.stringify({ destination: destination(phone), messageText });
+    let response;
+    try {
+      response = await this.fetcher('https://api.inboxiq.co.zw/api/v1/send-sms', {
+        method: 'POST',
+        headers: this.headers,
+        body,
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch (error) {
+      const code = error?.cause?.code ?? error?.code;
+      if (['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED'].includes(code))
+        throw new SmsSubmissionError(code, true);
+      throw new SmsSubmissionError(error?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK_UNKNOWN');
     }
-    const { smsReference, deliveryStatus } = await response.json();
-    if (!smsReference || !deliveryStatus) throw Error('Missing SMS receipt');
+    if (!response.ok) throw await httpFailure(response);
+    const receipt = await response.json().catch(() => null);
+    const { smsReference, deliveryStatus } = receipt ?? {};
+    if (!smsReference || typeof deliveryStatus !== 'string')
+      throw new SmsSubmissionError('NO_RECEIPT', false, { httpStatus: response.status });
     return { reference: String(smsReference), state: deliveryStatus };
   }
 }

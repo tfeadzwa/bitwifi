@@ -1,5 +1,17 @@
-import { InboxIQ } from '../src/services/sms.js';
-import { first, run, all, unseal, phoneHash, body, fail, ok, json, statement } from './shared.js';
+import { InboxIQ, SmsSubmissionError } from '../src/services/sms.js';
+import {
+  digest,
+  first,
+  run,
+  all,
+  unseal,
+  phoneHash,
+  body,
+  fail,
+  ok,
+  json,
+  statement,
+} from './shared.js';
 import { normalizePhone } from '../src/services/orders.js';
 import { voucherSms } from './voucher.js';
 import { voucherViewKey, selectRecovery } from './recovery.js';
@@ -53,7 +65,8 @@ export async function recoverVoucher(req, e, ctx) {
     query(`INSERT INTO notifications(order_id,kind,state,created_at)
     SELECT latest.id,'RECOVERY','QUEUED',?2 FROM latest,limits
     WHERE MAX(cooldown,daily)<=?2 AND NOT EXISTS (
-      SELECT 1 FROM notifications n WHERE n.order_id=latest.id AND n.state IN ('QUEUED','SENDING')
+      SELECT 1 FROM notifications n JOIN orders o ON o.id=n.order_id
+      WHERE o.phone_hash=?1 AND n.state IN ('QUEUED','SENDING','RETRY')
     ) RETURNING id,order_id`),
     query(`INSERT INTO recovery_unmatched_requests(phone_hash,created_at)
       SELECT ?1,?2 FROM limits WHERE NOT EXISTS (SELECT 1 FROM latest)
@@ -70,38 +83,58 @@ export async function recoverVoucher(req, e, ctx) {
   return ok({ accepted: true }, 202);
 }
 
-// The issuance trigger enqueues one notification in the same transaction as the voucher.
-// A submission without a receipt might still cost credit. Never resubmit it automatically.
-export async function sendVoucher(e, id, notificationId = null) {
+const retryDelays = [15000, 60000];
+
+// Alarm delivery and cron can race. Only the winner for this exact attempt can send.
+export async function sendVoucher(e, id, notificationId = null, previous = 0) {
   if (!smsEnabled(e)) return;
+  const started = Date.now();
   const claimed = await first(
     e,
-    "UPDATE notifications SET state='SENDING',started_at=? WHERE order_id=? AND ((? IS NULL AND kind='PURCHASE') OR id=?) AND state='QUEUED' RETURNING id,kind",
-    Date.now(),
+    `UPDATE notifications SET state='SENDING',started_at=?1,attempts=attempts+1,retry_at=NULL
+      WHERE order_id=?2 AND ((?3 IS NULL AND kind='PURCHASE') OR id=?3)
+      AND reference IS NULL AND attempts=?4 AND (
+        (state='QUEUED' AND attempts=0) OR
+        (state='RETRY' AND attempts BETWEEN 1 AND ?5 AND retry_at<=?1)
+      ) RETURNING id,kind,attempts`,
+    started,
     id,
     notificationId,
-    notificationId,
+    previous,
+    retryDelays.length,
   );
   if (!claimed) return;
   let state = 'REVIEW',
     reference = null,
-    status = null;
+    status = 'INVALID_RECEIPT',
+    retryAt = null,
+    key = null,
+    notSubmitted = false;
+  const log = { attempt: claimed.attempts, started };
   try {
-    if (claimed.kind === 'RECOVERY') {
+    // Recovery can select an older usable order. Keep that exact order on retries.
+    if (claimed.kind === 'RECOVERY' && previous === 0) {
       id = await selectRecovery(e, id, claimed.id);
       if (!id) return;
     }
     const order = await first(
       e,
-      "SELECT id,phone_cipher,voucher_cipher,amount_cents,minutes,paid_at FROM orders WHERE id=? AND (source='checkout' OR ?='RECOVERY') AND phone_hash IS NOT NULL AND sms_requested=1 AND state='PAID' AND voucher_status='ISSUED'",
+      `SELECT id,phone_cipher,voucher_cipher,amount_cents,minutes,paid_at FROM orders
+       WHERE id=? AND (source='checkout' OR ?='RECOVERY') AND phone_hash IS NOT NULL
+       AND sms_requested=1 AND state='PAID' AND voucher_status='ISSUED'
+       AND (recovery_state IS NULL OR recovery_state='USABLE')
+       AND (recovery_expiry IS NULL OR recovery_expiry>?)`,
       id,
       claimed.kind,
+      Date.now(),
     );
+    if (!order) throw new SmsSubmissionError('INELIGIBLE_ORDER');
     const phone = unseal(e, order.phone_cipher, 'phone:' + id);
     const code = unseal(e, order.voucher_cipher, 'voucher:' + id);
-    // A private download is optional. Still text the original code if the link write fails.
-    const key = await voucherViewKey(e, id).catch(() => null);
+    key = await voucherViewKey(e, id).catch(() => null);
     const text = voucherSms(order, code, claimed.kind, key);
+    log.characters = text.length;
+    log.hasLink = Boolean(key);
     const sender = new InboxIQ({
       username: e.INBOXIQ_USERNAME,
       password: e.INBOXIQ_PASSWORD,
@@ -109,41 +142,77 @@ export async function sendVoucher(e, id, notificationId = null) {
       fetcher: (url, options) => fetch(url, options),
     });
     const receipt = await sender.sendSMS(phone, text);
-    if (/^[a-zA-Z0-9_-]{1,100}$/.test(receipt.reference) && /^[A-Z_]{2,50}$/.test(receipt.state)) {
+    if (/^[a-zA-Z0-9_-]{1,100}$/.test(receipt.reference)) {
       reference = receipt.reference;
-      status = receipt.state;
-      if (status === 'DELIVERED') state = 'DELIVERED';
-      if (['SENT_AND_PENDING_DELIVERY', 'QUEUED_FOR_SENDING'].includes(status)) state = 'SUBMITTED';
-      if (['FAILED_TO_SEND', 'SENT_AND_DELIVERY_FAILED'].includes(status)) state = 'FAILED';
+      status = 'UNKNOWN_STATUS';
+      if (receipt.state === 'DELIVERED') state = 'DELIVERED';
+      if (['SENT_AND_PENDING_DELIVERY', 'QUEUED_FOR_SENDING'].includes(receipt.state))
+        state = 'SUBMITTED';
+      if (['FAILED_TO_SEND', 'SENT_AND_DELIVERY_FAILED'].includes(receipt.state)) state = 'FAILED';
+      if (state !== 'REVIEW') status = receipt.state;
     }
   } catch (error) {
-    // Record only a safe diagnostic. A timeout or 5xx can still mean the SMS was sent.
-    status = error.httpStatus
-      ? 'HTTP_' + error.httpStatus
-      : error.name === 'TimeoutError'
-        ? 'TIMEOUT'
-        : 'NO_RECEIPT';
+    status = 'PREPARATION_ERROR';
+    if (error instanceof SmsSubmissionError) {
+      status = error.status;
+      Object.assign(log, error.diagnostic);
+      notSubmitted = error.notSubmitted;
+      if (notSubmitted && previous < retryDelays.length) {
+        retryAt = Date.now() + retryDelays[previous];
+        state = 'RETRY';
+      }
+    }
   }
-  await run(
+  const result = statement(
     e,
-    "UPDATE notifications SET state=?,reference=?,provider_status=? WHERE id=? AND state='SENDING'",
+    `UPDATE notifications SET state=?,reference=?,provider_status=?,retry_at=?,
+       attempt_log=json_insert(attempt_log,'$[#]',json(?))
+     WHERE id=? AND state='SENDING' AND attempts=? RETURNING id`,
     state,
     reference,
     status,
+    retryAt,
+    JSON.stringify({ ...log, elapsedMs: Date.now() - started, status, state, retryAt }),
     claimed.id,
+    claimed.attempts,
   );
+  // Revoke only a link we know was never sent. Each retry gets a fresh ten minutes.
+  const writes = [result];
+  if (key && notSubmitted)
+    writes.push(statement(e, 'DELETE FROM recovery_links WHERE token_hash=?', digest(key)));
+  const [saved] = await e.DB.batch(writes);
+  if (retryAt && saved.results.length) {
+    try {
+      const alarm = e.SMS_RETRY.getByName(claimed.id + ':' + claimed.attempts);
+      await alarm.schedule({ orderId: id, id: claimed.id, attempt: claimed.attempts }, retryAt);
+    } catch {
+      // The deadline is already durable. Cron can still claim it.
+      await run(
+        e,
+        `UPDATE notifications SET attempt_log=json_set(attempt_log,'$[#-1].scheduler','CRON')
+        WHERE id=? AND state='RETRY' AND attempts=?`,
+        claimed.id,
+        claimed.attempts,
+      );
+    }
+  }
 }
 
 export async function processMessages(e) {
   await run(
     e,
-    "UPDATE notifications SET state='REVIEW' WHERE state='SENDING' AND started_at<?",
+    `UPDATE notifications SET state='REVIEW',provider_status='STALE_SENDING',
+       attempt_log=json_insert(attempt_log,'$[#]',json_object('attempt',attempts,'started',started_at,
+         'status','STALE_SENDING','state','REVIEW'))
+       WHERE state='SENDING' AND started_at<?`,
     Date.now() - 120000,
   );
   if (!smsEnabled(e)) return;
   const rows = await all(
     e,
-    "SELECT id,order_id FROM notifications WHERE kind IN ('PURCHASE','RECOVERY') AND state='QUEUED' ORDER BY created_at LIMIT 5",
+    `SELECT id,order_id,attempts FROM notifications WHERE kind IN ('PURCHASE','RECOVERY')
+       AND (state='QUEUED' OR (state='RETRY' AND retry_at<=?)) ORDER BY created_at LIMIT 5`,
+    Date.now(),
   );
-  await Promise.all(rows.map((r) => sendVoucher(e, r.order_id, r.id)));
+  await Promise.all(rows.map((r) => sendVoucher(e, r.order_id, r.id, r.attempts)));
 }

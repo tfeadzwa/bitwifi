@@ -41,7 +41,8 @@ export const summary = (o) => ({
       : null,
   failure: o.state === 'FAILED' ? o.provider_status : null,
   voucherStatus: o.voucher_status,
-  smsStatus: o.sms_state || (o.sms_requested ? 'WAITING' : 'DISABLED'),
+  smsStatus:
+    o.sms_state === 'RETRY' ? 'QUEUED' : o.sms_state || (o.sms_requested ? 'WAITING' : 'DISABLED'),
 });
 const read = (e, id) => first(e, 'SELECT * FROM orders WHERE id=?', id);
 function replay(row, hash, phone, packageId) {

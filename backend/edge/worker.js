@@ -1,6 +1,7 @@
 import { all, first, ok, fail, json, origin } from './shared.js';
 import { matchProfile } from '../src/services/ruijie-policy.js';
 export { PilotCheckout } from './legacy.js';
+export { SmsRetry } from './sms-retry.js';
 import { admin, snapshot, refresh, adminOrigin } from './admin.js';
 import { purchase, retrieve, scheduled, signal } from './orders.js';
 import { smsEnabled, recoverVoucher, recoveryWait } from './sms.js';
