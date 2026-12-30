@@ -14,7 +14,7 @@ export function voucherSms(order, code, kind, key) {
   if (!Number.isFinite(order.paid_at)) throw Error('Missing payment time');
   if (key && !/^[A-Za-z0-9_-]{22}$/.test(key)) throw Error('Invalid voucher key');
   const purchase = kind === 'PURCHASE';
-  const title = purchase ? 'BIT-WiFi: Payment successful' : 'BIT-WiFi: Voucher recovered';
+  const title = purchase ? 'BIT-WiFi: Payment successful!' : 'BIT-WiFi: Voucher recovered!';
   const voucher = 'Voucher: ' + code;
   const weeks = order.minutes / 10080;
   const plan = Number.isInteger(weeks)
@@ -32,7 +32,7 @@ export function voucherSms(order, code, kind, key) {
   const link = 'Link (10 min): ' + url;
   const compact = [title, voucher, price, date, link].join('\n');
   if (compact.length < 160) return compact;
-  return [purchase ? 'BIT-WiFi: Paid' : 'BIT-WiFi: Recovered', code, price, link].join('\n');
+  return [purchase ? 'BIT-WiFi: Paid!' : 'BIT-WiFi: Recovered!', code, price, link].join('\n');
 }
 
 export function voucherTicket(order, code) {

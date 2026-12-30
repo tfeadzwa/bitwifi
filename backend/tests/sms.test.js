@@ -8,7 +8,7 @@ import { voucherSms } from '../edge/voucher.js';
 const paid_at = Date.parse('2026-12-27T16:51:00Z');
 const key = 'a-Z_12' + 'x'.repeat(16);
 
-test('30-minute voucher uses 155 payment and 154 recovery characters with the full URL', () => {
+test('30-minute voucher uses 156 payment and 155 recovery characters with the full URL', () => {
   const order = { minutes: 30, amount_cents: 25, paid_at };
   const details = `
 
@@ -19,10 +19,10 @@ Voucher: 0abC12
 Download voucher (10 min): https://bitwifi.co.zw/#v=${key}`;
   const purchase = voucherSms(order, '0abC12', 'PURCHASE', key);
   const recovery = voucherSms(order, '0abC12', 'RECOVERY', key);
-  assert.equal(purchase, 'BIT-WiFi: Payment successful' + details);
-  assert.equal(recovery, 'BIT-WiFi: Voucher recovered' + details);
-  assert.equal(purchase.length, 155);
-  assert.equal(recovery.length, 154);
+  assert.equal(purchase, 'BIT-WiFi: Payment successful!' + details);
+  assert.equal(recovery, 'BIT-WiFi: Voucher recovered!' + details);
+  assert.equal(purchase.length, 156);
+  assert.equal(recovery.length, 155);
   assert.throws(() => voucherSms(order, '0abC12', 'RECOVERY', 'bad'), /Invalid voucher key/);
   assert.throws(
     () => voucherSms({ ...order, paid_at: null }, '0abC12', 'PURCHASE', key),
@@ -65,6 +65,7 @@ test('long vouchers preserve the full code, price and link within the sender lim
         const code = 'X'.repeat(size);
         const text = voucherSms({ paid_at, minutes, amount_cents: 1000000 }, code, kind, key);
         assert.match(text, /^[a-zA-Z0-9 .,:_()/#=$!\n-]{1,159}$/);
+        assert.match(text, /^BIT-WiFi: [A-Za-z ]+!\n/);
         assert.ok(text.includes(code + '\n'));
         assert.ok(text.endsWith(' https://bitwifi.co.zw/#v=' + key));
         assert.ok(text.includes(' - $10000.00'));
