@@ -1,4 +1,4 @@
-import { all, first, run } from './shared.js';
+import { all, first, run, unseal } from './shared.js';
 
 const from = { name: 'BIT-WiFi', email: 'notifications@bitwifi.co.zw' };
 const time = new Intl.DateTimeFormat('en-GB', {
@@ -51,7 +51,20 @@ const escape = (value) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 
-export function paymentEmail(to, job) {
+// Only decrypt for the owner email after this Worker claims the notification.
+function customerNumber(e, job) {
+  if (job.phone_cipher) {
+    try {
+      const phone = unseal(e, job.phone_cipher, 'phone:' + job.order_id);
+      if (/^07[0-9]{8}$/.test(phone)) return '+263' + phone.slice(1);
+    } catch {
+      // An unreadable phone must not suppress a payment alert.
+    }
+  }
+  return job.last_four ? 'Ending in ' + job.last_four : 'Unavailable';
+}
+
+export function paymentEmail(to, job, e) {
   const style = kinds[job.kind];
   const failed = job.kind === 'FAILED';
   const review = job.kind === 'ISSUANCE_REVIEW';
@@ -67,7 +80,7 @@ export function paymentEmail(to, job) {
   const rows = [
     ['Package', job.plan],
     ['Payment method', 'EcoCash via PesePay'],
-    ['Customer number', job.last_four ? 'Ending in ' + job.last_four : 'Unavailable'],
+    ['Customer number', customerNumber(e, job)],
     ['Payment status', failed ? 'Failed' : 'Successful'],
     ...(failed ? [['Reason', reasons[job.provider_status] || 'Payment failed']] : []),
     ['Voucher status', voucher[job.voucher_status] || 'Pending'],
@@ -143,7 +156,7 @@ async function dispatch(e, job, to) {
     diagnostic = 'RESOLVED';
   } else {
     try {
-      const result = await e.PAYMENT_EMAIL.send(paymentEmail(to, job));
+      const result = await e.PAYMENT_EMAIL.send(paymentEmail(to, job, e));
       if (typeof result?.messageId === 'string' && result.messageId) {
         messageId = result.messageId;
         state = 'ACCEPTED';
@@ -183,7 +196,7 @@ export async function processPaymentEmails(e) {
   );
   const jobs = await all(
     e,
-    `SELECT m.order_id,m.kind,m.created_at,o.paid_at,o.amount_cents,o.last_four,
+    `SELECT m.order_id,m.kind,m.created_at,o.paid_at,o.amount_cents,o.last_four,o.phone_cipher,
       o.voucher_status,o.provider_status,p.name AS plan,n.state AS sms_state
     FROM payment_emails m JOIN orders o ON o.id=m.order_id
     JOIN wifi_packages p ON p.id=o.package_id
