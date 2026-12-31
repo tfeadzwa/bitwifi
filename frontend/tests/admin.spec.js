@@ -197,6 +197,10 @@ test("dashboard sign-in, orders, notes, packages, reports and mobile navigation"
     await page.locator("textarea").fill("Reviewed");
     await page.getByText("Save note").click();
     await expect(page.locator("dialog")).not.toBeVisible();
+    await page.goto(server.resolvedUrls.local[0] + "#payments/" + order.id);
+    await expect(page.locator("dialog")).toContainText("Payment details");
+    await expect(page.locator("dialog")).toContainText(order.id);
+    await page.keyboard.press("Escape");
     await page.locator('nav a[href="#packages"]').click();
     await page.getByText("Edit", { exact: true }).click();
     await page.locator("[name=price]").fill("0.35");

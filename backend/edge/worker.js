@@ -5,6 +5,7 @@ export { SmsRetry } from './sms-retry.js';
 import { admin, snapshot, refresh, adminOrigin } from './admin.js';
 import { purchase, retrieve, scheduled, signal } from './orders.js';
 import { smsEnabled, recoverVoucher, recoveryWait } from './sms.js';
+import { processPaymentEmails } from './payment-email.js';
 import { redeemRecovery } from './recovery.js';
 
 // Only these checkout operations are available to the HTTPS Ruijie portal.
@@ -207,7 +208,7 @@ export default {
     return response;
   },
   async scheduled(event, e) {
-    await scheduled(e);
+    await Promise.all([scheduled(e), processPaymentEmails(e)]);
     if (Math.floor(event.scheduledTime / 60000) % 360 === 0) await refresh(e);
   },
 };

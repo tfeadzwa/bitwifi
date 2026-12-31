@@ -293,7 +293,8 @@ function navigate() {
   if (!session) return;
   $("#shade").click();
   dialog.close();
-  current = Object.hasOwn(nav, location.hash.slice(1))
+  const payment = /^#payments\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.exec(location.hash);
+  current = payment ? "payments" : Object.hasOwn(nav, location.hash.slice(1))
     ? location.hash.slice(1)
     : "overview";
   page = 1;
@@ -306,6 +307,10 @@ function navigate() {
     .forEach((a) => a.classList.toggle("selected", a.hash === "#" + current));
   window.scrollTo(0, 0);
   load();
+  if (payment) {
+    history.replaceState(null, "", "#payments");
+    detail("order", payment[1]).catch(() => notify("Unable to open this payment."));
+  }
 }
 function table(head, rows) {
   return (

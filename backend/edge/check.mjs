@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { phoneHash, seal } from './shared.js';
+import { processPaymentEmails } from './payment-email.js';
 import { voucherSms } from './voucher.js';
 import { encryptPayload, decryptPayload } from '../src/services/pesepay.js';
 const { Miniflare, Response, convertV4MiniflareOptions } = createRequire(
@@ -247,6 +248,7 @@ try {
     '0009_recovery_requests',
     '0010_account_passwords',
     '0011_sms_retries',
+    '0012_payment_emails',
   ]
     .map((n) => readFileSync('edge/migrations/' + n + '.sql', 'utf8'))
     .join('\n');
@@ -920,6 +922,92 @@ try {
   assert.equal(ambiguous.attempts, 1);
   assert.equal(ambiguous.retry_at, null);
   assert.equal(messages.length, baseline + 5);
+  // Existing checkout fixtures exercise actual order transitions and repeated reads.
+  // Verify the outbox without connecting to an external email service.
+  const mailRows = async () => (await db.prepare('SELECT * FROM payment_emails').all()).results;
+  const queuedEmails = await mailRows();
+  const countWhere = async (condition) =>
+    (
+      await db
+        .prepare("SELECT count(*) n FROM orders WHERE source='checkout' AND " + condition)
+        .first()
+    ).n;
+  for (const [kind, where] of [
+    ['PAID', "state='PAID'"],
+    ['FAILED', "state='FAILED'"],
+    ['ISSUANCE_REVIEW', "state='PAID' AND voucher_status='REVIEW'"],
+  ]) {
+    const expected = await countWhere(where);
+    assert.ok(expected > 0);
+    assert.equal(queuedEmails.filter((x) => x.kind === kind).length, expected);
+  }
+  assert.ok(queuedEmails.every((row) => row.state === 'QUEUED' && row.order_id !== pilot.id));
+  const mail = [];
+  const emailEnv = {
+    DB: db,
+    PAYMENT_NOTIFICATION_EMAIL: 'owner@example.invalid',
+    PAYMENT_EMAIL: {
+      async send(payload) {
+        mail.push(payload);
+        return { messageId: 'test-' + mail.length };
+      },
+    },
+  };
+  await processPaymentEmails({ ...emailEnv, PAYMENT_NOTIFICATION_EMAIL: undefined });
+  assert.equal(mail.length, 0);
+  for (let i = 0; i < queuedEmails.length; i += 10)
+    await Promise.all([processPaymentEmails(emailEnv), processPaymentEmails(emailEnv)]);
+  await processPaymentEmails(emailEnv);
+  assert.equal(mail.length, queuedEmails.length);
+  assert.equal(
+    new Set(mail.map((x) => x.subject + x.text.split('#payments/')[1])).size,
+    mail.length,
+  );
+  assert.ok((await mailRows()).every((row) => row.state === 'ACCEPTED' && row.attempts === 1));
+  for (const message of mail) {
+    assert.equal(message.to, emailEnv.PAYMENT_NOTIFICATION_EMAIL);
+    assert.ok(message.text.includes(' CAT'));
+    assert.ok(message.html.includes('https://admin.bitwifi.co.zw/#payments/'));
+    assert.doesNotMatch(message.text + message.html, /SAMPLE1|0781234567|#v=|owner@example/);
+  }
+  assert.ok(mail.some((x) => x.text.includes('Payment declined')));
+  assert.ok(mail.some((x) => x.text.includes('Check Ruijie')));
+  assert.ok(mail.some((x) => x.text.includes('Payment successful')));
+  // Simulate rejection, an ambiguous result and a crash after claiming separate jobs.
+  const resetMail = (job, state) =>
+    db
+      .prepare(
+        'UPDATE payment_emails SET state=?,message_id=NULL,attempts=0,due=1,started_at=1 WHERE kind=? AND order_id=?',
+      )
+      .bind(state, job.kind, job.order_id)
+      .run();
+  await resetMail(queuedEmails[0], 'QUEUED');
+  let calls = 0;
+  const failMail = async (code) => {
+    await processPaymentEmails({
+      ...emailEnv,
+      PAYMENT_EMAIL: {
+        async send() {
+          calls++;
+          throw Object.assign(Error('private'), { code });
+        },
+      },
+    });
+  };
+  await failMail('E_RATE_LIMIT_EXCEEDED');
+  await failMail('E_RATE_LIMIT_EXCEEDED');
+  assert.equal(calls, 1);
+  await db.prepare("UPDATE payment_emails SET due=1 WHERE state='QUEUED'").run();
+  await processPaymentEmails(emailEnv);
+  assert.equal(mail.length, queuedEmails.length + 1);
+  await resetMail(queuedEmails[1], 'QUEUED');
+  await resetMail(queuedEmails[2], 'SENDING');
+  await failMail('TIMEOUT');
+  await processPaymentEmails(emailEnv);
+  const reviewed = (await mailRows()).filter((x) => x.state === 'REVIEW');
+  assert.deepEqual(reviewed.map((x) => x.diagnostic).sort(), ['INTERRUPTED', 'UNKNOWN_RESULT']);
+  assert.equal(mail.length, queuedEmails.length + 1);
+  assert.equal(calls, 2);
   const secondSession = await login('admin');
   const change = 'admin/auth/password';
   const update = { currentPassword: env.ADMIN_PASS, newPassword: secret() };

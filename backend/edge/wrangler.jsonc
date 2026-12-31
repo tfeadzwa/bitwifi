@@ -12,6 +12,7 @@
   ],
   "assets":{"directory":"../../frontend/admin/dist","binding":"DASHBOARD","run_worker_first":true},
   "vars": {"CHECKOUT_ENABLED":"true"},
+  "send_email":[{"name":"PAYMENT_EMAIL","allowed_sender_addresses":["notifications@bitwifi.co.zw"]}],
   "ratelimits":[
     {"name":"RECOVERY_LIMIT","namespace_id":"54304","simple":{"limit":4,"period":60}},
     {"name":"LOGIN_LIMIT","namespace_id":"54301","simple":{"limit":5,"period":60}},

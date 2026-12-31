@@ -4,6 +4,19 @@ Cloudflare Pages serves the website. The Worker named `bitwifi-private-pilot` se
 
 Use **backend/edge/wrangler.jsonc** for production. The older pilot config is for offline regression testing only. Redeploying it would disconnect the D1 API. The Express server and PostgreSQL cluster remain isolated development tools. No development orders, passwords or stock were copied to D1.
 
+## Payment emails
+
+Cloudflare Email Sending delivers the owner's alerts from `notifications@bitwifi.co.zw`. The Worker reads one recipient from the production secret `PAYMENT_NOTIFICATION_EMAIL`. Keep it out of Git, browser code and D1. When replacing it, verify the new destination in Cloudflare before updating the secret. The sending domain must be active.
+
+Migration 0012 creates the payment_emails queue. New checkout transitions to PAID and FAILED each enqueue a receipt or failure notice. A paid voucher entering REVIEW adds a separate action alert. Pending payments, recovery requests and historical purchases do not generate mail. The minute job processes up to ten due messages per run. Links open the authenticated admin payment details. Emails show only the last four digits of the wallet and omit voucher codes.
+
+The unique order and alert type, followed by an atomic claim, prevent concurrent sends. ACCEPTED means Cloudflare returned a message ID. Check Email Sending activity to confirm delivery. Explicit throttling or setup rejections retry after one and five minutes. Missing receipts, interrupted sends and unknown outcomes go to REVIEW. Before any manual follow-up, check Cloudflare activity to avoid sending twice. Use this read-only query for recent diagnostics.
+
+```sql
+SELECT order_id, kind, state, attempts, diagnostic, message_id, due
+FROM payment_emails ORDER BY created_at DESC LIMIT 25;
+```
+
 ## Data and credentials
 
 - D1 database `bitwifi-billing` holds the catalogue, verification and issuance state, payment events, encrypted voucher codes, SMS records, Ruijie profile and inventory snapshots, audit log and expiring admin sessions. The two-hour plan is hidden. The five-day plan is retired.
