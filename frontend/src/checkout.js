@@ -1,3 +1,5 @@
+import './payment-ui.css'
+import { renderPayment, paymentClock, paymentTiming } from './payment-ui.js'
 import './checkout.css'
 import { voucherPdf } from './voucher-pdf.js'
 import { playSmsConfirmation } from './motion.js'
@@ -20,18 +22,6 @@ const storageKey = 'bitwifi-active-order'
 const amount = (cents) => 'USD $' + (cents / 100).toFixed(2)
 const normalize = (value) => value.replace(/[\s-]/g, '').replace(/^\+?263/, '0')
 const valid = (phone) => wallet.test(phone) && !['0777777777', '0770000000'].includes(phone)
-const failureText = {
-  TIME_OUT: 'The EcoCash prompt expired.',
-  INSUFFICIENT_FUNDS: 'EcoCash reported insufficient funds.',
-  CANCELLED: 'The EcoCash request was cancelled.',
-  DECLINED: 'EcoCash declined the request.',
-  AUTHORIZATION_FAILED: 'EcoCash could not authorise the payment.',
-  SERVICE_UNAVAILABLE: 'EcoCash was unavailable.',
-  REVERSED: 'The payment was reversed.',
-  CLOSED: 'The payment request has closed.',
-  CLOSED_PERIOD_ELAPSED: 'The payment window expired.',
-}
-
 export function setupCheckout(dialog, viewFragment = '') {
   const heading = dialog.querySelector('h2')
   const terms = dialog.querySelector('#terms')
@@ -52,7 +42,9 @@ export function setupCheckout(dialog, viewFragment = '') {
   open.className = 'btn primary resume-order'
   open.textContent = 'View my order'
   recover.before(open)
-  let token = '',
+  let checkoutPhone = '',
+    planName = '',
+    token = '',
     voucherShown = false,
     timer,
     clock,
@@ -96,6 +88,8 @@ export function setupCheckout(dialog, viewFragment = '') {
   }
   function screen(title, text, icon = Ticket, mode = '') {
     clearConfirmation()
+    dialog.classList.remove('in-payment')
+    heading.id = 'plan-heading'
     clearInterval(clock)
     badge.className = 'checkout-badge ' + mode
     badge.replaceChildren(createElement(icon))
@@ -116,7 +110,7 @@ export function setupCheckout(dialog, viewFragment = '') {
     return b
   }
   function forget() {
-    token = ''
+    checkoutPhone = planName = token = ''
     voucherShown = false
     lastOrder = undefined
     offlineCount = 0
@@ -167,22 +161,6 @@ export function setupCheckout(dialog, viewFragment = '') {
     }
     return response.data
   }
-  function progress(index) {
-    const steps = document.createElement('ol')
-    steps.className = 'pay-steps'
-    const labels = ['Request EcoCash payment', 'Confirm payment', 'Get your voucher']
-    labels.forEach((text, i) => {
-      const li = document.createElement('li'),
-        marker = document.createElement('span')
-      li.className = i < index ? 'done' : i === index ? 'current' : ''
-      if (i < index) marker.append(createElement(Check))
-      else marker.textContent = i + 1
-      if (i === index) li.setAttribute('aria-current', 'step')
-      li.append(marker, text)
-      steps.append(li)
-    })
-    content.append(steps)
-  }
   function elapsed() {
     return Math.max(0, Math.floor((Date.now() - started) / 1000))
   }
@@ -198,178 +176,100 @@ export function setupCheckout(dialog, viewFragment = '') {
     content.append(feedback)
   }
   function feedback(busy = false) {
+    const control = content.querySelector('[data-go=check]')
+    if (control) {
+      control.disabled = busy
+      control.setAttribute('aria-busy', String(busy))
+      const retry = content.querySelector('[data-go=retry]')
+      if (retry) retry.disabled = busy
+      return
+    }
     const label = content.querySelector('.last-update')
     if (!label) return
     const refresh = content.querySelector('.refresh-payment')
     refresh.disabled = busy
-    const retry = content.querySelector('.retry-payment')
-    if (retry) retry.disabled = busy
     label.textContent = busy
       ? 'Checking…'
       : 'Updated ' + new Date().toLocaleTimeString('en-GB', { hour12: false })
   }
-  function confirmRetry(order) {
-    if (checking || lastOrder?.id !== order.id) return
-    clearTimeout(timer)
-    const price = amount(order.amountCents)
-    screen(
-      'Retry EcoCash payment?',
-      'Request another ' +
-        price +
-        ' prompt on the number ending in ' +
-        order.lastFour +
-        '. The original payment is still being checked.',
-      Smartphone,
-      'slow',
-    )
-    const warning = document.createElement('p')
-    warning.className = 'retry-warning'
-    warning.textContent =
-      'Check your EcoCash balance and messages first. If you approved the first prompt or are unsure, go back. Approving both prompts could charge you twice.'
-    const label = document.createElement('label')
-    label.className = 'retry-consent'
-    const box = document.createElement('input')
-    box.type = 'checkbox'
-    label.append(box, 'I haven’t approved the payment or been debited.')
-    content.append(warning, label)
-    const submit = button('Send new prompt · ' + price, () => {
-      if (!box.checked || checking || submit.disabled) return
-      submit.disabled = true
-      screen(
-        'Checking your payment…',
-        'We’ll recheck the original payment before requesting a new EcoCash prompt. Approve only one prompt.',
-        Smartphone,
-        'waiting',
-      )
-      check({ orderId: order.id, notDebited: true })
-    })
-    submit.disabled = true
-    box.onchange = () => {
-      submit.disabled = !box.checked
+  function flow(stage, order, overrides = {}, phone = checkoutPhone) {
+    screen('', '')
+    dialog.classList.add('in-payment')
+    heading.removeAttribute('id')
+    const help = () => {
+      const url = new URL(document.querySelector('#whatsapp').href)
+      url.searchParams.set('text', 'Hi BIT-WiFi, please check my order ' + order.id + '.')
+      window.open(url.href, '_blank', 'noopener,noreferrer')
     }
-    button('Back to my order', resume, true)
+    const root = document.createElement('div')
+    content.append(root)
+    renderPayment(
+      root,
+      stage,
+      { ...order, duration: order.duration || planName },
+      {
+        phone,
+        auto: !voucherShown,
+        download: () => downloadVoucher(order),
+        actions: {
+          support: help,
+          whatsapp: help,
+          finish,
+          plans: finish,
+          check: () => check(undefined, true),
+          retry: () => {
+            if (checking || lastOrder?.id !== order.id || order.retryAfterMs !== 0) return
+            clearTimeout(timer)
+            flow('retry', order)
+          },
+          delay: resume,
+          again: () => {
+            if (checking || lastOrder?.id !== order.id || order.retryAfterMs !== 0) return
+            screen(
+              'Checking your payment…',
+              'We’ll check the original payment before requesting a new EcoCash prompt. Approve only one prompt.',
+              Smartphone,
+              'waiting',
+            )
+            check({ orderId: order.id, notDebited: true })
+          },
+          ...overrides,
+        },
+      },
+    )
+    const title = root.querySelector('h2')
+    title.id = 'plan-heading'
+    title.focus({ preventScroll: true })
+    return root
   }
   function waitForPayment(order) {
-    const paid = order.state === 'PAID'
-    const eligible = order.state === 'AWAITING_VERIFICATION' && Number.isFinite(order.retryAfterMs)
-    const seconds = eligible
-      ? Math.max(0, Math.floor((120000 - order.retryAfterMs) / 1000))
-      : elapsed()
-    const delayed = seconds >= 90
-    const retryReady = eligible && order.retryAfterMs === 0
-    const stage = retryReady
-      ? 'retry'
-      : delayed
-        ? paid
-          ? 'slow-voucher'
-          : 'slow-payment'
-        : paid
-          ? 'voucher'
-          : seconds >= 30
-            ? 'verifying'
-            : 'prompt'
-    if (content.querySelector('.pay-steps')?.dataset.stage !== stage) {
-      const price = amount(order.amountCents)
-      if (retryReady) {
-        screen(
-          'Payment still pending',
-          'EcoCash hasn’t confirmed your ' +
-            price +
-            ' payment. If you approved it or were debited, wait for your voucher and don’t pay again.',
-          Clock3,
-          'slow',
-        )
-      } else if (delayed) {
-        screen(
-          paid ? 'Payment received' : 'Still waiting for EcoCash',
-          paid
-            ? 'Your voucher is taking longer than usual. Please contact us with your order number. Do not pay again.'
-            : 'EcoCash has not confirmed your ' +
-                price +
-                ' payment. Do not pay again. We’ll keep checking even if you close this window.',
-          Clock3,
-          'slow',
-        )
-      } else if (paid) {
-        screen(
-          'Payment verified',
-          price + ' received. We’re creating your Wi-Fi voucher now.',
-          Ticket,
-          'waiting',
-        )
-      } else if (seconds >= 30) {
-        screen(
-          'Waiting for confirmation',
-          'If you approved ' +
-            price +
-            ', no further action is needed. If the prompt is still open, enter your PIN only on your phone.',
-          Clock3,
-          'waiting',
-        )
-      } else {
-        screen(
-          'Check your phone',
-          'Approve ' +
-            price +
-            ' in the EcoCash prompt. Enter your PIN on your phone only. We’ll check your payment automatically.',
-          Smartphone,
-          'waiting',
-        )
-      }
-      progress(paid ? 2 : 1)
-      const steps = content.querySelector('.pay-steps')
-      steps.dataset.stage = stage
-      const info = document.createElement('p')
-      info.className = 'payment-tip'
-      if (retryReady) {
-        info.textContent =
-          'Missed the prompt? Retry only if you weren’t debited. We’ll keep checking the original order.'
-      } else if (delayed && eligible) {
-        const until = Date.now() + order.retryAfterMs
-        const tick = () => {
-          const left = Math.ceil((until - Date.now()) / 1000)
-          info.textContent =
-            left > 0
-              ? 'If you haven’t been debited, you can retry in ' + left + 's.'
-              : 'Checking if you can retry…'
-        }
-        tick()
-        clock = setInterval(tick, 1000)
-      } else if (delayed) {
-        info.textContent =
-          order.smsStatus === 'DISABLED'
-            ? 'Return to View my order in this tab to check again.'
-            : 'We’ll send your code by SMS once it’s ready. If you were debited, contact us with the order below.'
-      } else {
-        const tick = () => {
-          info.textContent = 'Checking automatically · ' + elapsed() + 's elapsed'
-        }
-        tick()
-        clock = setInterval(tick, 1000)
-      }
-      content.append(info)
-      if (retryReady)
-        button('Retry EcoCash payment', () => confirmRetry(order)).classList.add('retry-payment')
-      statusButton()
-      if (delayed) button('Close and check later', () => dialog.close(), true)
-      support(order.id)
+    const { stage, interval, left } = paymentTiming(order, elapsed() * 1000)
+    let root = content.querySelector('.pay-ui')
+    const key = [stage, order.id, order.state, left !== null].join(':')
+    if (root?.dataset.key !== key) {
+      root = flow(stage, order)
+      root.dataset.key = key
     }
+    clearInterval(clock)
+    clock = paymentClock(root, left)
     feedback()
-    const interval = elapsed() >= 600 ? 60000 : delayed ? 15000 : 4000
-    timer = setTimeout(
-      () => check(),
-      eligible && !retryReady ? Math.min(interval, order.retryAfterMs) : interval,
-    )
+    timer = setTimeout(() => check(), interval)
   }
   function showSmsStatus(el, id, status, active, until = Date.now() + 16000) {
     if (!active() || !el.isConnected) return
+    const number =
+      lastOrder?.lastFour && checkoutPhone.endsWith(lastOrder.lastFour)
+        ? checkoutPhone.replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3')
+        : lastOrder?.lastFour
+          ? '••• ••• ' + lastOrder.lastFour
+          : 'your EcoCash number'
     const pending = ['WAITING', 'QUEUED', 'SENDING'].includes(status)
     el.textContent =
       pending && Date.now() < until
-        ? 'Sending your SMS… You can save and use your code now.'
+        ? "We're sending your voucher by SMS."
         : {
-            DELIVERED: 'Voucher delivered by SMS.',
-            SUBMITTED: 'Voucher submitted for SMS delivery to your EcoCash number.',
+            DELIVERED: 'Your voucher has also been sent to ' + number + ' by SMS.',
+            SUBMITTED: 'Voucher submitted for SMS delivery to ' + number + '.',
             DISABLED: 'SMS is unavailable. Download your voucher before closing.',
             FAILED: 'SMS failed. Save your code now or use Recover my voucher.',
           }[status] || 'SMS delivery is unconfirmed. Save your code now or use Recover my voucher.'
@@ -479,34 +379,16 @@ export function setupCheckout(dialog, viewFragment = '') {
         const { code, duration } = await request('/' + id + '/voucher')
         if (!active()) return
         if (typeof code !== 'string' || !code.trim()) throw Error('Voucher unavailable')
-        displayVoucher(
-          { code, duration, id, amountCents: order.amountCents, smsStatus },
-          active,
-        )
+        const root = flow('success', { ...order, code, duration })
         markVoucherShown()
+        showSmsStatus(root.querySelector('.checkrow span'), id, smsStatus, active)
       } else if (state === 'FAILED') {
-        screen(
-          'Payment unsuccessful',
-          (failureText[order.failure] || 'EcoCash did not complete the payment.') +
-            ' If you were debited, contact BIT-WiFi before trying again.',
-          CircleAlert,
-          'failed',
-        )
-        button('Back to plans', finish)
+        flow('failed', order)
       } else if (state === 'REVIEW_REQUIRED' || voucherStatus === 'REVIEW') {
-        screen(
-          state === 'PAID' ? 'Paid · voucher needs review' : 'Payment needs review',
-          'Please contact BIT-WiFi with the order number below. Do not pay again.',
-          CircleAlert,
-          'slow',
-        )
-        statusButton()
-        feedback()
+        flow('help', order)
       } else {
         waitForPayment(order)
-        return
       }
-      support(id)
     } catch (error) {
       if (!active()) return
       if (data?.notDebited) {
@@ -566,6 +448,8 @@ export function setupCheckout(dialog, viewFragment = '') {
     // A second SMS link can reopen the dialog before the previous close event fires.
     if (dialog.open) return
     clearConfirmation()
+    dialog.classList.remove('in-payment')
+    heading.id = 'plan-heading'
     clearTimeout(timer)
     clearInterval(clock)
     checking = false
@@ -574,7 +458,12 @@ export function setupCheckout(dialog, viewFragment = '') {
     dialog.classList.remove('buying')
   })
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && dialog.open && content.querySelector('.payment-feedback')) check()
+    if (
+      !document.hidden &&
+      dialog.open &&
+      content.querySelector('.payment-feedback, [data-go=check]')
+    )
+      check()
   })
   function recovery() {
     if (location.hostname === 'www.bitwifi.co.zw') {
@@ -808,9 +697,10 @@ export function setupCheckout(dialog, viewFragment = '') {
     const price = amount(plan.cents)
     screen(
       plan.time + ' · ' + price,
-      plan.sms
+      (plan.sms
         ? 'Pay with EcoCash USD. Your voucher will appear here and be sent by SMS to the same number.'
-        : 'Pay with EcoCash USD. Save your voucher on this screen. SMS is unavailable.',
+        : 'Pay with EcoCash USD. Save your voucher on this screen. SMS is unavailable.') +
+        ' We save this number with your voucher in Ruijie Cloud for support and recovery.',
     )
     content.innerHTML =
       '<label for="wallet">EcoCash number</label><input type="tel" id="wallet" placeholder="077 123 4567" maxlength="20" autocomplete="tel"><p role="alert"></p>'
@@ -823,56 +713,50 @@ export function setupCheckout(dialog, viewFragment = '') {
         input.focus()
         return
       }
-      screen(
-        'Confirm purchase',
-        plan.time +
-          ' of BIT-WiFi for ' +
-          price +
-          ' using EcoCash ' +
-          customerPhone +
-          '. We save this number with your voucher in Ruijie Cloud for support and recovery. Check fees and enter your PIN only on your phone.',
+      const root = flow(
+        'review',
+        { duration: plan.time, amountCents: plan.cents, lastFour: customerPhone.slice(-4) },
+        {
+          edit: () => choose(plan, customerPhone),
+          prompt: () => {
+            if (needsResume()) return
+            try {
+              const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
+                n.toString(16).padStart(2, '0'),
+              ).join('')
+              started = Date.now()
+              sessionStorage.setItem(
+                storageKey,
+                JSON.stringify({ token: key, expires: started + 86400000 }),
+              )
+              checkoutPhone = customerPhone
+              planName = plan.time
+              token = key
+              voucherShown = false
+              lastOrder = undefined
+              offlineCount = 0
+              open.hidden = false
+            } catch {
+              screen(
+                'Checkout unavailable',
+                'Please enable browser storage so you can recover your voucher.',
+              )
+              return
+            }
+            flow('prompt', { state: 'SUBMITTING', amountCents: plan.cents })
+            check({ packageId: plan.id, priceCents: plan.cents, customerPhone })
+          },
+        },
+        customerPhone,
       )
       if (voucherShown) {
         const reminder = document.createElement('p')
         reminder.className = 'payment-tip'
         reminder.textContent =
           'Save your previous voucher before paying. View my order will switch to this purchase.'
-        content.append(reminder)
+        root.after(reminder)
         button('View previous voucher', resume, true)
       }
-      button('Pay ' + price, () => {
-        if (needsResume()) return
-        try {
-          const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
-            n.toString(16).padStart(2, '0'),
-          ).join('')
-          started = Date.now()
-          sessionStorage.setItem(
-            storageKey,
-            JSON.stringify({ token: key, expires: started + 86400000 }),
-          )
-          token = key
-          voucherShown = false
-          lastOrder = undefined
-          offlineCount = 0
-          open.hidden = false
-        } catch {
-          screen(
-            'Checkout unavailable',
-            'Please enable browser storage so you can recover your voucher.',
-          )
-          return
-        }
-        screen(
-          'Requesting payment…',
-          'Watch your phone for the EcoCash prompt. Enter your PIN only on your phone. Do not pay again.',
-          Smartphone,
-          'waiting',
-        )
-        progress(0)
-        check({ packageId: plan.id, priceCents: plan.cents, customerPhone })
-      })
-      button('Edit details', () => choose(plan, customerPhone), true)
     })
     input.onkeydown = (e) => {
       if (e.key === 'Enter') review.click()

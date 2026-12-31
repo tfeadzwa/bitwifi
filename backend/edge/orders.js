@@ -24,17 +24,19 @@ import { normalizePhone, isUuid } from '../src/services/orders.js';
 import { sendVoucher, smsEnabled, processMessages } from './sms.js';
 import { duration, voucherTicket } from './voucher.js';
 
-const retryDelay = 120000;
+export const retryDelay = 120000;
 export const summary = (o) => ({
   id: o.id,
   mode: 'live',
   packageId: o.package_id,
+  duration: duration(o.minutes),
   amountCents: o.amount_cents,
   currency: o.currency,
   state: o.state,
   createdAt: o.created_at,
   lastFour: o.last_four,
   retryOf: o.retry_of,
+  partialPayment: o.state === 'AWAITING_VERIFICATION' && o.provider_status === 'PARTIALLY_PAID',
   retryAfterMs:
     o.state === 'AWAITING_VERIFICATION' && o.provider_status !== 'PARTIALLY_PAID'
       ? Math.max(0, o.created_at + retryDelay - Date.now())
@@ -244,29 +246,29 @@ export async function processDue(e, id, beforeRetry = false) {
     const save = (sql, ...args) =>
       run(
         e,
-        'UPDATE orders SET ' + sql + " WHERE id=? AND checks=? AND state='AWAITING_VERIFICATION'",
+        'UPDATE orders SET payment_checked_at=?, ' +
+          sql +
+          " WHERE id=? AND checks=? AND state='AWAITING_VERIFICATION'",
+        Date.now(),
         ...args,
         id,
         o.checks,
       );
     if (state === 'AWAITING_VERIFICATION') {
       const age = now - o.created_at;
+      const partial =
+        result?.transactionStatus === 'PARTIALLY_PAID' || o.provider_status === 'PARTIALLY_PAID';
+      const pending = ['INITIATED', 'PROCESSING', 'PENDING'].includes(result?.transactionStatus);
+      const status = partial ? 'PARTIALLY_PAID' : pending ? result.transactionStatus : null;
       if (age < 86400000) {
         const delay = age < 120000 ? 3000 : age < 900000 ? 12000 : 60000;
-        const partial =
-          result?.transactionStatus === 'PARTIALLY_PAID' || o.provider_status === 'PARTIALLY_PAID';
-        const updated = await save(
-          'due=?,provider_status=?',
-          Date.now() + delay,
-          partial ? 'PARTIALLY_PAID' : null,
+        const updated = await save('due=?,provider_status=?', Date.now() + delay, status);
+        return beforeRetry && updated.meta.changes === 1 && !partial && pending;
+      } else
+        await save(
+          "state='REVIEW_REQUIRED',provider_status=?,due=NULL,review_stage='timeout'",
+          status,
         );
-        return (
-          beforeRetry &&
-          updated.meta.changes === 1 &&
-          !partial &&
-          ['INITIATED', 'PROCESSING', 'PENDING'].includes(result?.transactionStatus)
-        );
-      } else await save("state='REVIEW_REQUIRED',due=NULL,review_stage='timeout'");
       return;
     }
     if (state === 'FAILED') {
@@ -277,7 +279,9 @@ export async function processDue(e, id, beforeRetry = false) {
       return;
     }
     if (!verifiedLivePayment(o, result, callback)) {
-      await save("state='REVIEW_REQUIRED',review_stage='verification',due=NULL");
+      await save(
+        "state='REVIEW_REQUIRED',provider_status=NULL,review_stage='verification',due=NULL",
+      );
       return;
     }
     await save(

@@ -249,6 +249,7 @@ try {
     '0010_account_passwords',
     '0011_sms_retries',
     '0012_payment_emails',
+    '0013_payment_checks',
   ]
     .map((n) => readFileSync('edge/migrations/' + n + '.sql', 'utf8'))
     .join('\n');
@@ -274,6 +275,7 @@ try {
   assert.equal((await publicPrices.json()).portalCheckout, false);
   for (const [path, method] of [
     ['orders', 'POST'],
+    ['orders/current/retry', 'POST'],
     ['orders/current', 'GET'],
     ['vouchers/recover', 'POST'],
   ]) {
@@ -289,7 +291,7 @@ try {
   }
   for (const path of [
     'admin/orders',
-    'orders/current/retry',
+    'orders/current/retry/extra',
     'vouchers/view',
     'webhooks/pesepay',
   ]) {
@@ -499,6 +501,12 @@ try {
     const checked = await call('orders/current', t);
     assert.equal(checked.state, 'FAILED');
     assert.equal(checked.failure, failure);
+    const label = failure === 'TIME_OUT' ? 'TIMED_OUT' : 'FAILED';
+    const listed = (await call('admin/manage/payments?q=' + result.id + '&status=' + label, viewer))
+      .rows;
+    assert.equal(listed[0].payment_status, label);
+    assert.equal(listed[0].provider_status, failure);
+    assert.equal(listed[0].voucher_stage, 'CANCELLED');
     assert.equal(checked.voucherStatus, 'CANCELLED');
   }
   assert.equal(messages.length, 2);
@@ -725,7 +733,15 @@ try {
   const retryKey = randomUUID();
   const initial = charges;
   await call(retryPath, access, attempt, 409, randomUUID());
+  const paymentRow = async (id, status) =>
+    (await call('admin/manage/payments?q=' + id + '&status=' + status, viewer)).rows[0];
+  const waiting = await paymentRow(orderId, 'AWAITING_CONFIRMATION');
+  assert.equal(waiting.provider_status, 'PROCESSING');
+  assert.ok(waiting.payment_checked_at >= waiting.created_at);
+  assert.equal(waiting.voucher_stage, 'WAITING');
   await ageOrder(orderId);
+  assert.equal(await paymentRow(orderId, 'AWAITING_CONFIRMATION'), undefined);
+  assert.equal((await paymentRow(orderId, 'CONFIRMATION_DELAYED')).state, 'AWAITING_VERIFICATION');
   await call(retryPath, secret(), attempt, 404, randomUUID());
   await call(retryPath, access, { orderId }, 400, randomUUID());
   await call(retryPath, access, { ...attempt, customerPhone: '0781234567' }, 400, randomUUID());
@@ -779,6 +795,8 @@ try {
     randomUUID(),
   );
   assert.equal((await call('orders/current', partial.access)).retryAfterMs, null);
+  assert.equal((await call('orders/current', partial.access)).partialPayment, true);
+  assert.equal((await paymentRow(partial.orderId, 'NEEDS_REVIEW')).voucher_stage, 'ON_HOLD');
   assert.equal(charges, initial + 3);
   const buyer = await pendingOrder('0780123459');
   await ageOrder(buyer.orderId);

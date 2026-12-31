@@ -1038,3 +1038,39 @@ output {
     min-height: 30px;
   }
 }
+
+.tag.late {
+  background: #fff2d9;
+  color: #925200;
+}
+.tag.wait {
+  background: #e7f2ff;
+  color: #0657bf;
+}
+.tag.review {
+  background: #f1eaff;
+  color: #6842b6;
+}
+.payment-advice {
+  padding: 14px;
+  background: #eef6ff;
+  border-radius: 12px;
+  color: #255179;
+  line-height: 1.5;
+}
+table:has(.order-date) :is(th, td) {
+  padding: 12px 9px;
+}
+
+.order-date {
+  display: block;
+  margin-top: 4px;
+  color: #506783;
+  font-size: 11px;
+}
+table:has(.order-date) :is(th, td):first-child {
+  padding-left: 16px;
+}
+table:has(.order-date) :is(th, td):last-child {
+  padding-right: 12px;
+}

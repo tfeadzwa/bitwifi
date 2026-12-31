@@ -138,6 +138,8 @@ header {
   padding: 28px 0;
 }
 .brand {
+  border-radius: 10px;
+  min-height: 44px;
   font-size: 28px;
   letter-spacing: -0.065em;
   font-weight: 850;
@@ -250,6 +252,17 @@ em {
   color: #e3f2ff;
   text-wrap: pretty;
 }
+.intro .test-mode {
+  display: inline-block;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 6px 12px;
+  background: #081f39;
+  color: #81eaff;
+  border: 1px solid #80eaff66;
+  border-radius: 18px;
+  margin-top: 10px;
+}
 .card {
   align-self: center;
   color: var(--ink);
@@ -270,10 +283,64 @@ em {
   gap: 5px;
   font-size: 13px;
 }
+#view_voucher {
+  margin: 6px auto 0;
+  min-height: 44px;
+}
+.hint {
+  color: var(--sub);
+  font-size: 14px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+#login_hint {
+  margin: 0 0 10px;
+}
+#login_hint strong {
+  color: var(--ink);
+  white-space: nowrap;
+}
+.recovering #login_hint {
+  display: none;
+}
+.benefits {
+  margin-top: 9px;
+}
+.benefits strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--blue);
+  margin-bottom: 3px;
+}
+#buy_help {
+  margin: 8px 0 -8px;
+  font-size: 14px;
+  color: var(--sub);
+  line-height: 1.5;
+}
+#buy_help summary {
+  cursor: pointer;
+  text-align: center;
+  color: var(--blue);
+  padding: 10px 0;
+  font-weight: 700;
+}
+#buy_help ol {
+  padding-left: 22px;
+  margin: 0 0 12px;
+}
+#buy_help li + li {
+  margin-top: 6px;
+}
+#buy_help li::marker {
+  color: var(--blue);
+  font-weight: 700;
+}
 .code-field {
   position: relative;
 }
-.code-field svg {
+.code-field > svg {
   position: absolute;
   top: 50%;
   left: 16px;
@@ -302,6 +369,289 @@ em {
 }
 #receipt {
   color: var(--blue);
+}
+.paid-card,
+.sms-card {
+  background: linear-gradient(180deg, var(--highlight), transparent 155px), var(--paper);
+}
+.sms-card #panel {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sms-recovery .voucher-heading,
+#login_form .voucher-heading {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 0;
+  text-align: center;
+  margin: 6px 0 19px;
+}
+.sms-recovery .voucher-guide {
+  max-width: 37ch;
+  line-height: 1.5;
+}
+.sms-recovery .voucher-guide strong {
+  color: var(--ink);
+  white-space: nowrap;
+}
+.sms-recovery .voucher-sms {
+  margin: 20px 0;
+  background: var(--tint);
+  color: var(--sub);
+  border: 1px solid var(--edge);
+}
+.sms-recovery .voucher-sms strong {
+  display: block;
+  color: var(--ink);
+  margin-bottom: 4px;
+}
+.sms-recovery .voucher-sms svg {
+  color: var(--blue);
+}
+.sms-recovery .preview-label {
+  color: var(--blue);
+  font-size: 13px;
+  text-align: center;
+  margin-bottom: 14px;
+}
+.sms-recovery .link {
+  margin-top: 8px;
+}
+.sms-recovery #wallet {
+  background: var(--tint);
+  border-color: var(--edge);
+  font-variant-numeric: tabular-nums;
+}
+.success-mark {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 48px;
+  height: 48px;
+  margin: 3px 0 16px;
+  border-radius: 50%;
+  color: white;
+  background: linear-gradient(150deg, #0b87f7, #0355c7);
+  box-shadow:
+    0 0 0 6px #159dff21,
+    0 6px 16px #035ace24;
+  animation: voucher-pop 420ms cubic-bezier(0.2, 0.85, 0.35, 1.35) both;
+}
+.success-mark svg:first-child {
+  width: 28px;
+  stroke-width: 3;
+}
+.success-mark.confirmed svg:first-child {
+  stroke-dasharray: 26;
+  animation: voucher-check 320ms 180ms ease-out both;
+}
+.success-mark svg:not(:first-child) {
+  position: absolute;
+  width: 16px;
+  right: -27px;
+  top: 0;
+  fill: #1dbfe7;
+  stroke: none;
+}
+.success-mark svg:last-child {
+  width: 12px;
+  left: -24px;
+  top: 28px;
+  fill: #4095f2;
+}
+.success-mark::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #26cde6;
+  box-shadow: 72px 31px #459cf4;
+}
+@keyframes voucher-pop {
+  from {
+    transform: scale(0.65);
+    opacity: 0;
+  }
+}
+@keyframes voucher-check {
+  from {
+    stroke-dashoffset: 26;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.voucher-heading h2 {
+  font-size: clamp(24px, 6.5vw, 29px);
+  letter-spacing: -0.04em;
+}
+.voucher-guide {
+  color: var(--sub);
+  margin: 6px 0 0;
+  font-size: clamp(13px, 3.7vw, 15px);
+  text-wrap: balance;
+}
+.voucher-safety {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+.voucher-safety svg {
+  width: 16px;
+  color: var(--blue);
+}
+.paid-card #receipt {
+  text-align: center;
+  font-size: 14px;
+  margin: 0 0 14px;
+}
+.paid-card .order-ref {
+  text-align: center;
+}
+#login_failure {
+  color: var(--ink);
+  margin: 4px auto 18px;
+  text-align: center;
+  animation: rise 0.3s ease both;
+}
+#login_failure h2 {
+  font-size: clamp(22px, 6.3vw, 27px);
+  text-wrap: balance;
+}
+#login_failure p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--sub);
+  max-width: 37ch;
+  margin: 7px auto 0;
+  text-wrap: balance;
+}
+.failure-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: 8px auto 16px;
+  color: #995000;
+  background: #fff0d6;
+  box-shadow: 0 0 0 6px #ffbc511e;
+  border-radius: 50%;
+}
+.failure-icon svg {
+  width: 27px;
+  height: 27px;
+}
+.recovering .voucher-heading,
+.recovering .voucher-sms {
+  display: none;
+}
+.voucher-sms {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  margin: 18px 0 12px;
+  border-radius: 15px;
+  background: var(--highlight);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.voucher-sms svg {
+  margin-top: 1px;
+  color: var(--blue);
+}
+.voucher-sms strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.voucher-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.voucher-tools button {
+  flex: 1 1 auto;
+  background: var(--highlight);
+  color: var(--blue);
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  min-height: 46px;
+  padding: 8px 10px;
+  font-size: 14px;
+}
+.voucher-tools svg {
+  width: 17px;
+}
+.order-ref {
+  display: block;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--sub);
+}
+.code-field.issued {
+  display: flex;
+  align-items: center;
+  background: var(--tint);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  margin: 7px 0 12px;
+}
+.issued #voucher_code {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  margin: 0;
+  border: 0;
+  padding-right: 6px;
+  font-family: Consolas, monospace;
+  font-size: 22px;
+  font-weight: 700;
+}
+.copy-voucher {
+  position: relative;
+  flex: none;
+  min-height: 44px;
+  min-width: 94px;
+  margin-right: 4px;
+  gap: 6px;
+  padding: 0 8px;
+  font-size: 14px;
+  color: var(--blue);
+  border-radius: 10px;
+}
+.copy-voucher::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 24px;
+  width: 1px;
+  background: var(--blue);
+  opacity: 0.22;
+}
+.copy-voucher svg {
+  width: 17px;
+}
+.copy-voucher:hover,
+.copy-voucher:focus-visible {
+  background: var(--paper);
+}
+.live-banner strong {
+  color: var(--error);
+  font-size: 18px;
+}
+.live-banner .note {
+  margin: 5px 0 0;
 }
 #login_form {
   scroll-margin: 18px;
@@ -490,6 +840,35 @@ input::placeholder {
 .loading svg {
   animation: spin 1.4s linear infinite;
 }
+#login_btn.loading {
+  opacity: 1;
+  cursor: wait;
+}
+#login_btn.loading svg {
+  width: 21px;
+  height: 21px;
+  animation-duration: 0.85s;
+  stroke-width: 2.6;
+}
+.summary {
+  background: var(--tint);
+  border-radius: 16px;
+  padding: 4px 14px;
+  margin-top: 16px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.summary .row {
+  padding: 11px 0;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+}
+.summary .row + .row {
+  border-top: 1px solid var(--edge);
+}
+.summary strong {
+  color: var(--blue);
+}
 #step .link,
 #refresh {
   margin-top: 6px;
@@ -510,6 +889,65 @@ footer {
 }
 footer a {
   color: var(--cyan);
+}
+#support,
+.support-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 18px;
+}
+#support {
+  scroll-margin: 18px;
+  border-radius: 12px;
+}
+.support-actions a {
+  gap: 6px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.support-actions svg {
+  width: 18px;
+  height: 18px;
+}
+footer .whatsapp {
+  color: #77f1bd;
+}
+.card #support {
+  flex-direction: column;
+  margin: 18px 0 0;
+  padding-top: 15px;
+  border-radius: 0;
+  border-top: 1px solid var(--edge);
+  gap: 11px;
+  color: var(--sub);
+  font-weight: 650;
+  font-size: 14px;
+  text-align: center;
+}
+.card .support-actions {
+  width: 100%;
+  gap: 8px;
+}
+.card .support-actions a {
+  flex: 1 1 auto;
+  border-radius: 14px;
+  padding-inline: 8px;
+  background: var(--highlight);
+  color: var(--blue);
+  font-size: 13px;
+}
+.card .support-actions .whatsapp {
+  background: #e0f8ef;
+  color: #006849;
+}
+[data-theme='dark'] .card .support-actions .whatsapp {
+  background: #0b3a36;
+  color: #7cf1bd;
+}
+.support-actions a:hover {
+  text-decoration: underline;
 }
 @media (max-width: 1060px) {
   main {
@@ -661,6 +1099,22 @@ footer a {
   }
 }
 @media (max-width: 375px) {
+  .hint {
+    font-size: 13px;
+  }
+  .issued #voucher_code {
+    padding-left: 36px;
+    font-size: 19px;
+  }
+  .issued > svg {
+    left: 10px;
+    width: 17px;
+  }
+  .copy-voucher {
+    min-width: 84px;
+    font-size: 13px;
+    padding: 0 5px;
+  }
   .card {
     padding: 13px;
   }
@@ -697,3 +1151,17 @@ footer a {
     transition: none !important;
   }
 }
+
+.checkout-open main > .intro, .checkout-open #login_form, .checkout-open #view_voucher,
+main:has(.paid-card) > .intro {display:none}
+.checkout-open #panel {margin:0;padding:0;border:0}
+.checkout-open .card, .card.paid-card {background:#fff;color:#081f39; color-scheme:light}
+#step .pay-ui small {margin:0;text-align:inherit;display:block;color:#496584}
+#step .pay-ui label.consent {display:flex;align-items:flex-start;gap:10px;color:#081f39}
+#step .pay-ui .consent input {margin:2px 0 0;width:19px;height:19px}
+#step .pay-ui [aria-busy=true] svg {animation:pay-turn 1s linear infinite}
+#login_form .pay-ui #voucher_code {border:0;background:none;color:white;box-shadow:none;font-weight:820;padding:0;text-align:center;line-height:1.2;width:100%;height:auto;min-height:0}
+#login_form .pay-ui #receipt {color:#35506e;text-align:left;font-size:13px;line-height:1.45;margin:0}
+#login_form .pay-ui #login_btn {margin:0;color:white;background:#045fda}
+#login_form .pay-ui .passbody small{color:#d6e7fc}
+@media(prefers-reduced-motion:reduce){#step .pay-ui [aria-busy=true] svg{animation:none}}

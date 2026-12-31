@@ -101,6 +101,7 @@ test("dashboard sign-in, orders, notes, packages, reports and mobile navigation"
     plan: "30 minutes",
     amount_cents: 25,
     state: "PAID",
+    provider_status: "SUCCESS",
     voucher_status: "ISSUED",
     created_at: now,
     paid_at: now,
@@ -177,7 +178,37 @@ test("dashboard sign-in, orders, notes, packages, reports and mobile navigation"
         note: "",
         revision: 0,
       },
-      "manage/payments": { rows: [order] },
+      "manage/payments": {
+        rows: [
+          order,
+          ...[
+            "AWAITING_CONFIRMATION",
+            "CONFIRMATION_DELAYED",
+            "TIMED_OUT",
+            "NEEDS_REVIEW",
+          ].map((payment_status, i) => ({
+            ...order,
+            id: String(i + 2).repeat(8) + order.id.slice(8),
+            source: "checkout",
+            last_four: ["1234", "4321", "4678", "9876"][i],
+            plan: ["2 days", "1 day", "1 week", "30 minutes"][i],
+            amount_cents: [100, 50, 300, 25][i],
+            created_at: now - [38000, 728000, 195000, 86400000][i],
+            payment_checked_at: now,
+            state:
+              i === 2
+                ? "FAILED"
+                : i === 3
+                  ? "REVIEW_REQUIRED"
+                  : "AWAITING_VERIFICATION",
+            payment_status,
+            provider_status: ["INITIATED", "PROCESSING", "TIME_OUT", null][i],
+            voucher_stage:
+              i === 2 ? "CANCELLED" : i === 3 ? "ON_HOLD" : "WAITING",
+            paid_at: null,
+          })),
+        ],
+      },
       "manage/customers": { rows: [] },
       "manage/vouchers": { rows: [order] },
       audit: [],
@@ -200,7 +231,19 @@ test("dashboard sign-in, orders, notes, packages, reports and mobile navigation"
     await page.goto(server.resolvedUrls.local[0] + "#payments/" + order.id);
     await expect(page.locator("dialog")).toContainText("Payment details");
     await expect(page.locator("dialog")).toContainText(order.id);
+    await expect(page.locator("dialog")).toContainText("Last automatic check");
+    for (const label of [
+      "Awaiting confirmation",
+      "Confirmation delayed",
+      "Processing",
+      "Timed out",
+      "Needs review",
+      "Waiting",
+    ])
+      await expect(page.locator("tbody")).toContainText(label);
     await page.keyboard.press("Escape");
+    if (process.env.CHECKOUT_PREVIEW)
+      await page.screenshot({ path: "../backend/.local/payment-admin.png" });
     await page.locator('nav a[href="#packages"]').click();
     await page.getByText("Edit", { exact: true }).click();
     await page.locator("[name=price]").fill("0.35");

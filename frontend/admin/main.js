@@ -117,16 +117,22 @@ const tag = (s) =>
     "Ready",
   ].includes(s)
     ? "good"
-    : [
-          "REVIEW",
-          "REVIEW_REQUIRED",
-          "FAILED",
-          "CANCELLED",
-          "Offline",
-          "Unavailable",
-        ].includes(s)
-      ? "bad"
-      : "") +
+    : s === "CONFIRMATION_DELAYED"
+      ? "late"
+      : s === "NEEDS_REVIEW"
+        ? "review"
+        : ["AWAITING_CONFIRMATION", "ISSUING"].includes(s)
+          ? "wait"
+          : [
+                "REVIEW",
+                "REVIEW_REQUIRED",
+                "FAILED",
+                "CANCELLED",
+                "Offline",
+                "Unavailable",
+              ].includes(s)
+            ? "bad"
+            : "") +
   '">' +
   esc(words(s)) +
   "</span>";
@@ -293,10 +299,15 @@ function navigate() {
   if (!session) return;
   $("#shade").click();
   dialog.close();
-  const payment = /^#payments\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.exec(location.hash);
-  current = payment ? "payments" : Object.hasOwn(nav, location.hash.slice(1))
-    ? location.hash.slice(1)
-    : "overview";
+  const payment =
+    /^#payments\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.exec(
+      location.hash,
+    );
+  current = payment
+    ? "payments"
+    : Object.hasOwn(nav, location.hash.slice(1))
+      ? location.hash.slice(1)
+      : "overview";
   page = 1;
   status = "";
   search = "";
@@ -309,7 +320,9 @@ function navigate() {
   load();
   if (payment) {
     history.replaceState(null, "", "#payments");
-    detail("order", payment[1]).catch(() => notify("Unable to open this payment."));
+    detail("order", payment[1]).catch(() =>
+      notify("Unable to open this payment."),
+    );
   }
 }
 function table(head, rows) {
@@ -332,6 +345,59 @@ const customer = (r) =>
     : r.source === "pilot"
       ? "Pilot purchase"
       : "Not recorded";
+const payment = (r) => r.payment_status || r.state;
+const voucher = (r) => r.voucher_stage || r.voucher_status;
+const providerResult = (r) =>
+  r.provider_status ? words(r.provider_status) : "Unconfirmed";
+function elapsed(r) {
+  const end =
+    r.paid_at ||
+    (["SUBMITTING", "AWAITING_VERIFICATION"].includes(r.state)
+      ? Date.now()
+      : r.payment_checked_at);
+  if (!end || !r.created_at) return "—";
+  const seconds = Math.max(0, Math.floor((end - r.created_at) / 1000));
+  if (seconds < 60) return seconds + "s";
+  if (seconds < 3600)
+    return (
+      Math.floor(seconds / 60) +
+      "m " +
+      String(seconds % 60).padStart(2, "0") +
+      "s"
+    );
+  return (
+    Math.floor(seconds / 3600) + "h " + Math.floor((seconds % 3600) / 60) + "m"
+  );
+}
+function paymentAdvice(o) {
+  if (o.state === "PAID")
+    return voucher(o) === "ISSUED"
+      ? "Payment verified and voucher issued. Check the SMS receipt if the customer needs help."
+      : voucher(o) === "ON_HOLD"
+        ? "Payment verified. Investigate voucher issuance before issuing a replacement. Do not collect another payment."
+        : "Payment verified. The voucher is being prepared. Do not collect another payment.";
+  if (o.provider_status === "PARTIALLY_PAID")
+    return "PesePay reported a partial payment. Reconcile the amount before taking any further payment.";
+  switch (payment(o)) {
+    case "SUBMITTING":
+      return "Sending the request. Wait for the provider result before taking further action.";
+    case "AWAITING_CONFIRMATION":
+      return "The request was created. We cannot tell whether the customer received the prompt or entered a PIN. Retry is unavailable for the first two minutes.";
+    case "CONFIRMATION_DELAYED":
+      return "No payment has been confirmed after two minutes. We’re still checking. If debited, ask for the EcoCash reference. Retry only if the customer did not approve the request and was not charged.";
+    case "TIMED_OUT":
+      return "PesePay reported a timeout. Check for a debit before suggesting another payment.";
+    case "FAILED":
+      return "PesePay reported an unsuccessful payment. Investigate any debit before suggesting a retry.";
+    default:
+      return (
+        (o.review_stage === "timeout"
+          ? "The reconciliation window ended without a verified outcome. "
+          : "") +
+        "Check the provider reference and any debit before issuing a voucher or requesting payment."
+      );
+  }
+}
 const orderTable = (rows, mode = "payments") =>
   rows.length
     ? table(
@@ -339,18 +405,28 @@ const orderTable = (rows, mode = "payments") =>
           "Order",
           "Package",
           "Customer",
-          mode === "payments" ? "Payment" : "Voucher",
+          ...(mode === "payments"
+            ? ["Payment", "PesePay", "Voucher", "Elapsed time"]
+            : ["Voucher", "Payment"]),
           "Amount",
-          "Date",
           "",
         ],
         rows.map((r) => [
-          action("order:" + r.id, "#" + esc(r.id.slice(0, 8)), "", "link"),
+          action("order:" + r.id, "#" + esc(r.id.slice(0, 8)), "", "link") +
+            '<small class="order-date">' +
+            esc(date(r.created_at)) +
+            "</small>",
           esc(r.plan),
           customer(r),
-          tag(mode === "payments" ? r.state : r.voucher_status),
+          ...(mode === "payments"
+            ? [
+                tag(payment(r)),
+                esc(providerResult(r)),
+                tag(voucher(r)),
+                elapsed(r),
+              ]
+            : [tag(voucher(r)), tag(payment(r))]),
           "<strong>" + money(r.amount_cents) + "</strong>",
-          date(r.created_at),
           action(
             "order:" + r.id,
             '<span class="sr">Open order</span>',
@@ -537,11 +613,13 @@ function listing() {
   const options = type
     ? []
     : voucher
-      ? ["ISSUED", "WAITING", "SENDING", "QUEUED", "REVIEW", "CANCELLED"]
+      ? ["ISSUED", "WAITING", "ISSUING", "ON_HOLD", "CANCELLED"]
       : [
           "PAID",
-          "AWAITING_VERIFICATION",
-          "REVIEW_REQUIRED",
+          "AWAITING_CONFIRMATION",
+          "CONFIRMATION_DELAYED",
+          "TIMED_OUT",
+          "NEEDS_REVIEW",
           "FAILED",
           "SUBMITTING",
         ];
@@ -567,7 +645,7 @@ function listing() {
         ? "Numbers are masked. Pilot orders did not record a phone number."
         : voucher
           ? "Track issuance and check Ruijie stock."
-          : "Inspect settlements and payment history.",
+          : "Payment and voucher status are tracked separately. Select an order to inspect it.",
       (voucher && canEdit()
         ? action("sync", "Sync Ruijie", "refresh-cw")
         : "") + action("export", "Export page", "download"),
@@ -958,18 +1036,24 @@ async function detail(kind, id) {
             date(r.created_at),
             esc(r.plan),
             money(r.amount_cents),
-            tag(r.state),
+            tag(payment(r)),
           ]),
         )
-      : info([
+      : '<p class="payment-advice">' +
+        esc(paymentAdvice(o)) +
+        "</p>" +
+        info([
           ["Order", o.id],
           ["Customer", customer(o)],
           ["Plan", o.plan],
           ["Amount", money(o.amount_cents) + " USD"],
-          ["Payment", words(o.state)],
+          ["Payment", words(payment(o))],
+          ["PesePay result", providerResult(o)],
+          ["Last automatic check", date(o.payment_checked_at)],
+          ["Elapsed time", elapsed(o)],
           ["Created", date(o.created_at)],
           ["Verified", date(o.paid_at)],
-          ["Voucher", words(o.voucher_status)],
+          ["Voucher", words(voucher(o))],
           ["Voucher SMS", words(o.sms?.state || "NONE")],
           ["InboxIQ status", words(o.sms?.provider_status || "NONE")],
           ["SMS reference", o.sms?.reference || "—"],

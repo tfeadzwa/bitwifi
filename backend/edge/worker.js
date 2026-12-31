@@ -18,7 +18,9 @@ function portalAccess(req) {
   const method =
     req.method === 'OPTIONS' ? req.headers.get('access-control-request-method') : req.method;
   if (method === 'POST')
-    return ['/api/v1/orders', '/api/v1/vouchers/recover'].includes(url.pathname);
+    return ['/api/v1/orders', '/api/v1/orders/current/retry', '/api/v1/vouchers/recover'].includes(
+      url.pathname,
+    );
   return (
     method === 'GET' &&
     (['/api/v1/packages', '/api/v1/orders/current'].includes(url.pathname) ||

@@ -1,6 +1,23 @@
 import { all, first, statement, run, provider, seal, unseal, body, ok, fail } from './shared.js';
 
+import { retryDelay } from './orders.js';
+
+// Labels never change settlement. Use the same projection for filtering and display.
+const paymentStatus = `CASE
+ WHEN o.state='FAILED' AND o.provider_status IN ('TIME_OUT','CLOSED_PERIOD_ELAPSED') THEN 'TIMED_OUT'
+ WHEN o.state='REVIEW_REQUIRED' OR (o.state='AWAITING_VERIFICATION' AND o.provider_status='PARTIALLY_PAID') THEN 'NEEDS_REVIEW'
+ WHEN o.state='AWAITING_VERIFICATION' AND o.created_at<=unixepoch('subsec')*1000-${retryDelay} THEN 'CONFIRMATION_DELAYED'
+ WHEN o.state='AWAITING_VERIFICATION' THEN 'AWAITING_CONFIRMATION'
+ ELSE o.state END`;
+const voucherStage = `CASE
+ WHEN o.voucher_status='REVIEW' OR o.state='REVIEW_REQUIRED' OR (o.state='AWAITING_VERIFICATION' AND o.provider_status='PARTIALLY_PAID') THEN 'ON_HOLD'
+ WHEN o.voucher_status IN ('SENDING','QUEUED') THEN 'ISSUING'
+ ELSE o.voucher_status END`;
 const fields =
+  paymentStatus +
+  ' AS payment_status,' +
+  voucherStage +
+  ' AS voucher_stage,o.provider_status,o.payment_checked_at,' +
   'o.id,o.source,o.package_id,p.name AS plan,o.amount_cents,o.state,o.created_at,o.paid_at,o.voucher_status,o.review_stage,o.last_four,o.issued_at';
 const source = ' FROM orders o JOIN wifi_packages p ON p.id=o.package_id ';
 function number(value, limit) {
@@ -51,7 +68,14 @@ export async function management(req, e, path, url, actor) {
     const search = '%' + (q.get('q') || '').slice(0, 64).replace(/[%_]/g, '') + '%';
     const state = q.get('status') || '';
     const customer = path === 'customers';
-    const column = path === 'vouchers' ? 'o.voucher_status' : 'o.state';
+    const column =
+      path === 'vouchers'
+        ? ['REVIEW', 'SENDING', 'QUEUED'].includes(state)
+          ? 'o.voucher_status'
+          : voucherStage
+        : ['REVIEW_REQUIRED', 'AWAITING_VERIFICATION'].includes(state)
+          ? 'o.state'
+          : paymentStatus;
     const where =
       " WHERE (o.id LIKE ? OR o.last_four LIKE ? OR p.name LIKE ?) AND (?='' OR " + column + '=?) ';
     const sql = customer
@@ -79,7 +103,7 @@ export async function management(req, e, path, url, actor) {
     e,
     'SELECT ' +
       fields +
-      ',o.phone_hash,o.provider_status,o.provider_reference,o.voucher_cipher' +
+      ',o.phone_hash,o.provider_reference,o.voucher_cipher' +
       source +
       'WHERE o.id=?',
     id,

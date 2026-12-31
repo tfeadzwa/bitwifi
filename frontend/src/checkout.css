@@ -105,19 +105,6 @@
   border-top-color: #008ac9; animation: pay-spin 1.2s linear infinite;
 }
 .checkout-badge.waiting svg { animation: pay-ring 2.2s ease-in-out infinite }
-.pay-steps {
-  display: grid; gap: 0; padding: .55rem 1rem; list-style: none; margin: 0;
-  background: #f5faff; border: 1px solid var(--line); border-radius: 18px;
-}
-.pay-steps li { display: flex; align-items: center; gap: .85rem; min-height: 42px; font-weight: 550; color: var(--muted); font-size: .94rem }
-.pay-steps li.current { font-weight: 750; color: #00469e }
-.pay-steps li.done { color: #126047 }
-.pay-steps span {
-  display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; border: 1px solid #bdd1e0; font-size: .8rem;
-}
-.pay-steps .current span { color: white; background: #0066d4; border-color: transparent; box-shadow: 0 0 0 4px #daecff }
-.pay-steps .done span { background: #cff5e6; border-color: transparent }
-.pay-steps .done svg { width: 16px; height: 16px; stroke-width: 3 }
 .checkout .payment-tip { margin-top: .8rem; font-size: .9rem; font-variant-numeric: tabular-nums; color: var(--ink) }
 .payment-feedback {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding: .25rem 0 .5rem;
@@ -125,15 +112,6 @@
 .last-update { color: var(--muted); font-size: .83rem; font-variant-numeric: tabular-nums }
 .payment-feedback .refresh-payment { margin: 0; padding: 0; width: auto; font-size: .9rem; gap: .35rem }
 .checkout button:disabled { opacity: .75; cursor: progress }
-.checkout .retry-warning { background: #fff7e7; color: #674200; font-size: .94rem; padding: .85rem 1rem; border-radius: 14px }
-.checkout .retry-consent { display: flex; gap: .75rem; margin: 1.1rem 0; line-height: 1.45; align-items: center; cursor: pointer }
-.checkout .retry-consent input { width: 22px; height: 22px; flex: none; accent-color: var(--blue); margin: 0; padding: 0 }
-.checkout .retry-consent + button { padding-inline: .5rem }
-.checkout .retry-consent + button:disabled { cursor: not-allowed; background: #e4edf5; color: #465e74 }
-.checkout .retry-payment { margin: .8rem 0 .25rem; padding-inline: .4rem }
-@media (max-height: 830px) {
-  .pay-steps[data-stage="retry"] { display: none }
-}
 .refresh-payment svg { width: 16px; height: 16px }
 .refresh-payment:disabled svg { animation: pay-spin .8s linear infinite }
 @keyframes pay-spin { to { transform: rotate(360deg) } }
@@ -144,6 +122,14 @@
 @media (max-width: 480px) {
   #plan.buying h2 { font-size: 1.65rem }
   #plan.buying #terms { font-size: .96rem; line-height: 1.5 }
-  .pay-steps li { min-height: 38px; gap: .6rem }
   .payment-feedback { gap: .25rem }
 }
+
+#plan.in-payment {width:min(94%,472px); padding:24px clamp(14px,5vw,30px) 19px}
+#plan.in-payment > :is(.checkout-badge,h2,#terms){display:none}
+#plan.in-payment .checkout{margin:0}
+#plan.in-payment .close{width:34px;height:34px;top:16px;right:15px}
+#plan.in-payment .summary small{margin:0;text-align:inherit}
+.pay-ui [aria-busy=true] svg{animation:pay-turn 1s linear infinite}
+@media(max-width:390px){#plan.in-payment .close{width:29px;height:29px;right:8px;top:18px}}
+@media(prefers-reduced-motion:reduce){.pay-ui [aria-busy=true] svg{animation:none}}
