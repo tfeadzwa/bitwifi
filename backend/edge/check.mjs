@@ -963,6 +963,7 @@ try {
   const mail = [];
   const emailEnv = {
     DB: db,
+    BILLING_KEY: env.BILLING_KEY,
     PAYMENT_NOTIFICATION_EMAIL: 'owner@example.invalid',
     PAYMENT_EMAIL: {
       async send(payload) {
@@ -986,8 +987,13 @@ try {
     assert.equal(message.to, emailEnv.PAYMENT_NOTIFICATION_EMAIL);
     assert.ok(message.text.includes(' CAT'));
     assert.ok(message.html.includes('https://admin.bitwifi.co.zw/#payments/'));
-    assert.doesNotMatch(message.text + message.html, /SAMPLE1|0781234567|#v=|owner@example/);
+    const phone = message.text.match(/Customer number: (\+2637\d{8})\n/)?.[1];
+    assert.ok(phone && message.html.includes(phone));
+    assert.ok(!message.subject.includes(phone) && !message.subject.includes(phone.slice(4)));
+    assert.doesNotMatch(message.text + message.html, /SAMPLE1|#v=|owner@example/);
   }
+  assert.ok(mail.some((x) => x.text.includes('Customer number: +263781234567')));
+  assert.doesNotMatch(JSON.stringify(await mailRows()), /0781234567|263781234567/);
   assert.ok(mail.some((x) => x.text.includes('Payment declined')));
   assert.ok(mail.some((x) => x.text.includes('Check Ruijie')));
   assert.ok(mail.some((x) => x.text.includes('Payment successful')));
